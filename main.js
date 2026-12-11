@@ -1,0 +1,105 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, shell, globalShortcut } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const QRCode = require('qrcode');
+const { Motor, RUTAS, BASE } = require('./src/motor');
+const { iniciarControl } = require('./src/control');
+
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+
+const motor = new Motor();
+let win = null;
+let control = null;
+let saliendo = false;
+
+function config() {
+  let c = {};
+  try { c = JSON.parse(fs.readFileSync(RUTAS.config, 'utf8')); } catch {}
+  if (!c.token) {
+    c.token = crypto.randomBytes(12).toString('hex');
+    fs.mkdirSync(BASE, { recursive: true });
+    fs.writeFileSync(RUTAS.config, JSON.stringify(c, null, 2));
+  }
+  return c;
+}
+
+const enviar = (canal, dato) => { if (win && !win.isDestroyed()) win.webContents.send(canal, dato); };
+motor.on('fase', f => {
+  enviar('fase', f);
+  // F11 = pantalla completa de la TV, solo mientras está encendida
+  if (f.fase === 'lista') { try { globalShortcut.register('F11', () => motor.pantallaCompleta('alternar')); } catch {} }
+  else if (f.fase === 'apagada' || f.fase === 'apagando') globalShortcut.unregister('F11');
+});
+motor.on('pantalla', e => enviar('pantalla', e));
+motor.on('bloqueo', m => enviar('bloqueo', m));
+
+function crearVentana() {
+  win = new BrowserWindow({
+    width: 1000, height: 760, minWidth: 860, minHeight: 640,
+    backgroundColor: '#0c0e13', title: 'Caja TV', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', e => e.preventDefault());
+}
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+app.whenReady().then(async () => {
+  crearVentana();
+  const c = config();
+  try {
+    control = await iniciarControl({ motor, token: c.token });
+  } catch (e) {
+    control = { url: null, error: 'No pude abrir el puerto 8797 para el control: ' + e.message };
+  }
+});
+
+const manejar = (canal, fn) => ipcMain.handle(canal, async (_e, ...a) => {
+  try { return { ok: true, v: await fn(...a) }; }
+  catch (err) { return { ok: false, error: err.message || String(err) }; }
+});
+
+manejar('estado', () => motor.estado());
+manejar('preparar', async () => {
+  await motor.prepararImagen(p => enviar('progreso', p));
+  motor.crearAvd();
+  return motor.estado();
+});
+manejar('encender', () => motor.encender());
+manejar('apagar', () => motor.apagar());
+manejar('elegirApk', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Elige el APK', filters: [{ name: 'APK de Android', extensions: ['apk'] }], properties: ['openFile'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+manejar('infoApk', f => motor.infoApk(f));
+manejar('instalar', f => motor.instalarApk(f));
+manejar('abrir', pkg => motor.abrirApp(pkg));
+manejar('quitar', pkg => motor.quitarApp(pkg));
+manejar('restablecer', () => motor.restablecer());
+manejar('probar', async () => { const r = await motor.probarAislamiento(); return { ok: r.ok, items: r.items }; });
+manejar('blindaje', () => motor.estadoBlindaje());
+manejar('activarBlindaje', () => motor.activarBlindaje());
+manejar('quitarBlindaje', () => motor.quitarBlindaje());
+manejar('tecla', k => motor.tecla(k));
+manejar('pantallaCompleta', () => motor.pantallaCompleta('alternar'));
+manejar('control', async () => {
+  if (!control || !control.url) return { error: control && control.error };
+  const qr = await QRCode.toDataURL(control.url, { margin: 1, width: 360, color: { dark: '#0c0e13', light: '#ffffff' } });
+  return { url: control.url, qr };
+});
+
+app.on('before-quit', async e => {
+  if (saliendo || motor.fase === 'apagada') return;
+  e.preventDefault();
+  saliendo = true;
+  enviar('fase', { fase: 'apagando' });
+  await motor.apagar().catch(() => {});
+  app.quit();
+});
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => app.quit());

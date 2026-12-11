@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f14">
+<title>Control · Caja TV</title>
+<style>
+  :root { --bg:#0d0f14; --pad:#171a22; --key:#222632; --key2:#2b3040; --txt:#e8eaf0; --dim:#8a90a2; --acc:#4fd1a5; --warn:#ff6b6b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--txt); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; touch-action:manipulation; }
+  body { display:flex; flex-direction:column; align-items:center; padding:max(14px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom)); gap:18px; }
+  header { width:100%; max-width:380px; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-size:15px; letter-spacing:.3px; }
+  #st { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  #st i { width:8px; height:8px; border-radius:50%; background:var(--warn); display:inline-block; }
+  #st.on i { background:var(--acc); }
+  .row { width:100%; max-width:380px; display:grid; gap:10px; }
+  .r3 { grid-template-columns:repeat(3,1fr); }
+  .r4 { grid-template-columns:repeat(4,1fr); }
+  button { border:0; border-radius:16px; background:var(--key); color:var(--txt); font:inherit; font-size:14px; height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; transition:transform .06s, background .06s; }
+  button small { font-size:10.5px; color:var(--dim); }
+  button:active, button.hit { transform:scale(.94); background:var(--key2); }
+  svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .dpad { position:relative; width:min(78vw,300px); aspect-ratio:1; border-radius:50%; background:var(--pad); box-shadow:inset 0 0 0 1px #ffffff0d; }
+  .dpad button { position:absolute; background:transparent; height:auto; border-radius:0; }
+  .dpad .u { top:0; left:30%; width:40%; height:30%; }
+  .dpad .d { bottom:0; left:30%; width:40%; height:30%; }
+  .dpad .l { left:0; top:30%; width:30%; height:40%; }
+  .dpad .r { right:0; top:30%; width:30%; height:40%; }
+  .dpad .u:active,.dpad .d:active,.dpad .l:active,.dpad .r:active { background:#ffffff0a; }
+  .dpad .ok { left:31%; top:31%; width:38%; height:38%; border-radius:50%; background:var(--key2); font-weight:600; font-size:17px; }
+  .dpad .ok:active { background:var(--acc); color:#06120d; }
+  .dpad svg { width:30px; height:30px; }
+  #kbd { width:100%; max-width:380px; display:flex; gap:8px; }
+  #kbd input { flex:1; height:48px; border-radius:14px; border:1px solid #ffffff14; background:var(--pad); color:var(--txt); padding:0 14px; font-size:16px; user-select:text; -webkit-user-select:text; }
+  #kbd button { width:72px; height:48px; border-radius:14px; background:var(--acc); color:#06120d; font-weight:600; }
+  #err { display:none; max-width:380px; text-align:center; color:var(--warn); font-size:13px; }
+</style>
+</head>
+<body>
+  <header><b>Caja TV</b><span id="st"><i></i><span id="stt">conectando…</span></span></header>
+
+  <div class="row r4">
+    <button id="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Pantalla</small></button>
+    <button data-k="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><small>Inicio</small></button>
+    <button data-k="menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><small>Menú</small></button>
+    <button data-k="back"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><small>Atrás</small></button>
+  </div>
+
+  <div class="dpad">
+    <button class="u" data-k="up" data-rep><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button class="l" data-k="left" data-rep><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button class="ok" data-k="ok">OK</button>
+    <button class="r" data-k="right" data-rep><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button class="d" data-k="down" data-rep><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  </div>
+
+  <div class="row r4">
+    <button data-k="rew"><svg viewBox="0 0 24 24"><path d="M11 18l-7-6 7-6zM20 18l-7-6 7-6z"/></svg><small>Atrasar</small></button>
+    <button data-k="play"><svg viewBox="0 0 24 24"><path d="M6 5l8 7-8 7z"/><path d="M17 5v14M21 5v14"/></svg><small>Play/Pausa</small></button>
+    <button data-k="ff"><svg viewBox="0 0 24 24"><path d="M13 6l7 6-7 6zM4 6l7 6-7 6z"/></svg><small>Adelantar</small></button>
+    <button data-k="mute"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/></svg><small>Silencio</small></button>
+  </div>
+
+  <div class="row r4">
+    <button data-k="voldown" data-rep><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4"/></svg><small>Vol −</small></button>
+    <button data-k="volup" data-rep><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 12h4M19 10v4"/></svg><small>Vol +</small></button>
+    <button data-k="chdown"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><small>Canal −</small></button>
+    <button data-k="chup"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><small>Canal +</small></button>
+  </div>
+
+  <form id="kbd" autocomplete="off">
+    <input id="txt" placeholder="Escribir en la TV (buscar…)" enterkeyhint="send">
+    <button type="submit">Enviar</button>
+  </form>
+  <div id="err"></div>
+
+<script>
+  const token = new URLSearchParams(location.search).get('t') || '';
+  const st = document.getElementById('st'), stt = document.getElementById('stt'), err = document.getElementById('err');
+  let ok = false;
+  function setOn(v, msg) { ok = v; st.classList.toggle('on', v); stt.textContent = msg || (v ? 'conectado' : 'sin conexión'); }
+
+  async function send(path, body) {
+    try {
+      const r = await fetch(path + '?t=' + encodeURIComponent(token), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      if (r.status === 401) { setOn(false, 'código inválido'); err.style.display='block'; err.textContent='Vuelve a escanear el QR desde la app de la PC.'; return; }
+      const j = await r.json().catch(() => ({}));
+      setOn(true, j.tv === false ? 'TV apagada' : 'conectado');
+    } catch { setOn(false); }
+  }
+  const key = k => { if (navigator.vibrate) navigator.vibrate(12); send('/api/key', { k }); };
+
+  document.querySelectorAll('button[data-k]').forEach(b => {
+    let t1, t2;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); };
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); key(b.dataset.k);
+      if (b.hasAttribute('data-rep')) t1 = setTimeout(() => { t2 = setInterval(() => key(b.dataset.k), 110); }, 380);
+    });
+    ['pointerup','pointerleave','pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  });
+
+  document.getElementById('full').addEventListener('click', () => { if (navigator.vibrate) navigator.vibrate(12); send('/api/full', {}); });
+
+  document.getElementById('kbd').addEventListener('submit', e => {
+    e.preventDefault();
+    const i = document.getElementById('txt');
+    if (i.value) send('/api/text', { s: i.value });
+    i.value = '';
+  });
+
+  async function ping() {
+    try {
+      const r = await fetch('/api/ping?t=' + encodeURIComponent(token));
+      if (r.status === 401) return setOn(false, 'código inválido');
+      const j = await r.json(); setOn(true, j.tv ? 'conectado' : 'TV apagada');
+    } catch { setOn(false); }
+  }
+  ping(); setInterval(ping, 5000);
+</script>
+</body>
+</html>

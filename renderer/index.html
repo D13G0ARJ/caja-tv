@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<title>Caja TV</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="marca">
+      <svg viewBox="0 0 24 24" class="logo"><rect x="2.5" y="5" width="19" height="12.5" rx="2.5"/><path d="M8 21h8M12 17.5V21"/></svg>
+      <h1>Caja TV</h1>
+    </div>
+    <div id="chip" class="chip"><i></i><span>Apagada</span></div>
+  </header>
+
+  <main class="grid">
+    <section class="col">
+      <div class="card hero">
+        <button id="power" class="power" title="Encender / apagar">
+          <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1011.4 0"/></svg>
+        </button>
+        <div class="heroTxt">
+          <h2 id="heroT">La TV está apagada</h2>
+          <p id="heroP">Enciéndela para ver tus apps. La ventana de la TV se abre aparte; puedes usar las flechas del teclado o el control del teléfono.</p>
+          <button id="btnFull" class="btn ghost small fullBtn" data-need-on disabled>
+            <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+            <span>Pantalla completa</span><kbd>F11</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardHead">
+          <h3>Apps instaladas</h3>
+          <button id="btnApk" class="btn">Instalar APK…</button>
+        </div>
+        <ul id="apps" class="apps"></ul>
+        <div id="drop" class="drop">Arrastra aquí un archivo <b>.apk</b> para instalarlo dentro de la caja</div>
+        <div id="apkInfo" class="apkInfo hidden"></div>
+      </div>
+    </section>
+
+    <section class="col">
+      <div class="card">
+        <h3>Control desde el teléfono</h3>
+        <div class="qrBox">
+          <img id="qr" alt="Código QR del control">
+          <div>
+            <p>Escanea con la cámara del teléfono (misma Wi-Fi). Guárdalo en la pantalla de inicio para tenerlo como app.</p>
+            <code id="url" class="url"></code>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cardHead">
+          <h3>Aislamiento</h3>
+          <button id="btnProbar" class="btn ghost">Probar ahora</button>
+        </div>
+        <ul class="checks" id="checks">
+          <li class="ok">Android corre en una máquina virtual: no ve tus discos, archivos ni programas</li>
+          <li class="ok">Todo el TCP pasa por un filtro: sale a internet, pero tu PC y tu red de casa quedan bloqueadas</li>
+          <li class="ok">Portapapeles, cámara, micrófono, GPS, Bluetooth y Wi-Fi virtual desactivados</li>
+          <li class="ok">El control del teléfono solo envía teclas hacia adentro, nunca saca nada</li>
+          <li id="liUdp" class="wait">Blindaje UDP: revisando…</li>
+        </ul>
+        <div class="fwRow">
+          <p class="muted" id="bloqueos">Intentos bloqueados en esta sesión: 0</p>
+          <button id="btnFw" class="btn small hidden">Activar blindaje UDP</button>
+        </div>
+      </div>
+
+      <button id="btnReset" class="link danger">Restablecer de fábrica (borra apps y datos de la caja)</button>
+    </section>
+  </main>
+
+  <div id="setup" class="overlay hidden">
+    <div class="card setupCard">
+      <h2>Preparar la caja</h2>
+      <p>Hace falta descargar una sola vez el sistema Android TV oficial de Google (~1 GB). Se verifica su firma al terminar.</p>
+      <div class="bar"><div id="barFill"></div></div>
+      <p id="setupMsg" class="muted"></p>
+      <button id="btnSetup" class="btn big">Descargar y preparar</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

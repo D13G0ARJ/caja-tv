@@ -1,0 +1,28 @@
+{
+  "name": "cajatv",
+  "version": "1.2.0",
+  "description": "Caja TV: una TV Android aislada en tu PC para correr APKs sin que puedan tocar tu equipo ni tu red, con control desde el teléfono.",
+  "main": "main.js",
+  "private": true,
+  "type": "commonjs",
+  "author": "D13G0ARJ",
+  "homepage": "https://github.com/D13G0ARJ/caja-tv",
+  "repository": { "type": "git", "url": "https://github.com/D13G0ARJ/caja-tv.git" },
+  "license": "MIT",
+  "productName": "Caja TV",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "io.github.d13g0arj.cajatv",
+    "productName": "Caja TV",
+    "directories": { "output": "dist", "buildResources": "assets" },
+    "asarUnpack": ["src/ventana.ps1"],
+    "files": ["main.js", "preload.js", "src/**/*", "renderer/**/*", "assets/icon.png", "package.json", "node_modules/**/*", "!**/.impeccable/**", "!node_modules/**/coverage/**", "!tools/**", "!docs/**"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "assets/icon.png" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "Caja TV", "artifactName": "CajaTV-Setup-${version}.exe" }
+  },
+  "dependencies": { "qrcode": "^1.5.4" },
+  "devDependencies": { "electron": "^45.5.0", "electron-builder": "^26.18.0" }
+}

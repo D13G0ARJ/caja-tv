@@ -1,0 +1,32 @@
+'use strict';
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const llamar = async (canal, ...a) => {
+  const r = await ipcRenderer.invoke(canal, ...a);
+  if (!r.ok) throw new Error(r.error);
+  return r.v;
+};
+
+contextBridge.exposeInMainWorld('caja', {
+  estado: () => llamar('estado'),
+  preparar: () => llamar('preparar'),
+  encender: () => llamar('encender'),
+  apagar: () => llamar('apagar'),
+  elegirApk: () => llamar('elegirApk'),
+  infoApk: f => llamar('infoApk', f),
+  instalar: f => llamar('instalar', f),
+  abrir: p => llamar('abrir', p),
+  quitar: p => llamar('quitar', p),
+  restablecer: () => llamar('restablecer'),
+  probar: () => llamar('probar'),
+  blindaje: () => llamar('blindaje'),
+  activarBlindaje: () => llamar('activarBlindaje'),
+  quitarBlindaje: () => llamar('quitarBlindaje'),
+  control: () => llamar('control'),
+  pantallaCompleta: () => llamar('pantallaCompleta'),
+  rutaDe: file => webUtils.getPathForFile(file),
+  on: (canal, fn) => {
+    if (!['fase', 'progreso', 'bloqueo', 'pantalla'].includes(canal)) return;
+    ipcRenderer.on(canal, (_e, d) => fn(d));
+  },
+});
