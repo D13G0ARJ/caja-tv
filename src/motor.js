@@ -52,6 +52,12 @@ const RUTAS = {
   log: path.join(BASE, 'emulador.log'),
 };
 
+const SYS32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+const POWERSHELL = path.join(SYS32, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const REG = path.join(SYS32, 'reg.exe');
+const PKG_OK = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
+function validarPkg(pkg) { if (!PKG_OK.test(String(pkg || ''))) throw new Error('Nombre de app no válido.'); return pkg; }
+
 const CLIP_KEY = 'HKCU\\Software\\Android Open Source Project\\Emulator\\set';
 
 function sh(file, args, opts = {}) {
@@ -62,18 +68,6 @@ function sh(file, args, opts = {}) {
   });
 }
 const esperar = ms => new Promise(r => setTimeout(r, ms));
-
-function aapt2() {
-  try {
-    const bt = path.join(SDK, 'build-tools');
-    const vers = fs.readdirSync(bt).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-    for (const v of vers) {
-      const f = path.join(bt, v, 'aapt2.exe');
-      if (fs.existsSync(f)) return f;
-    }
-  } catch {}
-  return null;
-}
 
 function leerJson(f, def) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } }
 function guardarJson(f, v) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); }
@@ -114,7 +108,12 @@ class Motor extends EventEmitter {
     const zip = path.join(tmp, 'androidtv.zip');
     await new Promise((resolve, reject) => {
       const bajar = (url, saltos = 0) => https.get(url, res => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && saltos < 5) { res.resume(); return bajar(res.headers.location, saltos + 1); }
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && saltos < 5) {
+          res.resume();
+          const sig = new URL(res.headers.location, url);
+          if (sig.protocol !== 'https:') return reject(new Error('Descarga redirigida a un sitio inseguro.'));
+          return bajar(sig.href, saltos + 1);
+        }
         if (res.statusCode !== 200) return reject(new Error('Descarga falló: HTTP ' + res.statusCode));
         const total = Number(res.headers['content-length']) || IMAGEN.bytes;
         let hecho = 0; const h = crypto.createHash('sha1');
@@ -133,7 +132,7 @@ class Motor extends EventEmitter {
     onProg({ etapa: 'extraer' });
     const destino = path.dirname(RUTAS.imagen);
     fs.mkdirSync(destino, { recursive: true });
-    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    const tar = path.join(SYS32, 'tar.exe');
     const r = await sh(tar, ['-xf', zip, '-C', destino], { timeout: 600000 });
     if (!r.ok || !fs.existsSync(path.join(RUTAS.imagen, 'system.img'))) throw new Error('No se pudo extraer la imagen: ' + r.err);
     await fsp.rm(tmp, { recursive: true, force: true });
@@ -179,14 +178,14 @@ class Motor extends EventEmitter {
 
   // ---------- portapapeles del emulador (global en HKCU) ----------
   async portapapelesOff() {
-    const q = await sh('reg', ['query', CLIP_KEY, '/v', 'clipboardSharing']);
+    const q = await sh(REG, ['query', CLIP_KEY, '/v', 'clipboardSharing']);
     const m = q.out.match(/clipboardSharing\s+REG_\w+\s+(\S+)/i);
     this.clipPrevio = m ? m[1] : null;
-    await sh('reg', ['add', CLIP_KEY, '/v', 'clipboardSharing', '/t', 'REG_SZ', '/d', 'false', '/f']);
+    await sh(REG, ['add', CLIP_KEY, '/v', 'clipboardSharing', '/t', 'REG_SZ', '/d', 'false', '/f']);
   }
   async portapapelesRestaurar() {
     if (this.clipPrevio === null) return;
-    await sh('reg', ['add', CLIP_KEY, '/v', 'clipboardSharing', '/t', 'REG_SZ', '/d', this.clipPrevio, '/f']);
+    await sh(REG, ['add', CLIP_KEY, '/v', 'clipboardSharing', '/t', 'REG_SZ', '/d', this.clipPrevio, '/f']);
     this.clipPrevio = null;
   }
 
@@ -230,7 +229,10 @@ class Motor extends EventEmitter {
       '-avd', AVD, '-port', String(CONSOLE_PORT),
       '-http-proxy', `http://127.0.0.1:${this.proxy.port}`,
       '-dns-server', DNS.join(','),
-      '-feature', '-Wifi,-VirtioWifi',
+      // Fuera todo lo que no hace falta para ver TV: menos puertas hacia la PC
+      // (decodificador de video en la PC, módem, UWB, GPS, Wi-Fi/Bluetooth simulado).
+      '-feature', '-Wifi,-VirtioWifi,-HardwareDecoder,-ModemSimulator,-Uwb,-GnssGrpcV1,-NetsimWebUi,-NetsimCliUi',
+      '-no-metrics',
       '-network-user-mode-options', 'ipv6=off',
       '-camera-back', 'none', '-camera-front', 'none',
       '-no-location-ui', '-no-boot-anim',
@@ -316,7 +318,11 @@ class Motor extends EventEmitter {
     } catch {}
     const fin = Date.now() + 25000;
     while (this.proc && Date.now() < fin) await esperar(500);
-    if (this.proc) { try { this.proc.kill(); } catch {} }
+    // Si no se apagó solo, se cierra el emulador con todos sus procesos hijos
+    if (this.proc) {
+      await sh(path.join(SYS32, 'taskkill.exe'), ['/PID', String(this.proc.pid), '/T', '/F'], { timeout: 15000 });
+      try { this.proc.kill(); } catch {}
+    }
     this.alSalir();
   }
 
@@ -335,7 +341,7 @@ class Motor extends EventEmitter {
   async pantallaCompleta(modo = 'alternar') {
     if (this.fase !== 'lista') return 'apagada';
     const script = path.join(__dirname, 'ventana.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
-    const r = await sh('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
+    const r = await sh(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
       '-Modo', modo, '-Estado', path.join(BASE, 'ventana.json')], { timeout: 30000 });
     const estado = r.out.trim().split(/\r?\n/).pop();
     this.emit('pantalla', estado);
@@ -357,30 +363,43 @@ class Motor extends EventEmitter {
   }
 
   // ---------- APKs ----------
+  // El APK NO se abre ni se analiza en la PC (un APK trampa podría atacar al
+  // programa que lo lee). En la PC solo se calcula su huella SHA-256; el resto
+  // de datos se le pregunta al Android después de instalarlo, dentro de la caja.
   async infoApk(archivo) {
-    const hash = crypto.createHash('sha256').update(await fsp.readFile(archivo)).digest('hex');
-    const a = aapt2();
-    let pkg = null, nombre = path.basename(archivo, '.apk'), version = '', tv = false;
-    if (a) {
-      const r = await sh(a, ['dump', 'badging', archivo]);
-      const m = r.out.match(/package: name='([^']+)'.*?versionName='([^']*)'/);
-      if (m) { pkg = m[1]; version = m[2]; }
-      const l = r.out.match(/application-label(?:-es)?:'([^']+)'/);
-      if (l) nombre = l[1];
-      tv = /leanback-launchable-activity|android\.software\.leanback/.test(r.out);
+    const st = await fsp.stat(archivo);
+    if (!st.isFile() || !/\.apk$/i.test(archivo)) throw new Error('Ese archivo no es un .apk');
+    const h = crypto.createHash('sha256');
+    await new Promise((res, rej) => fs.createReadStream(archivo).on('data', c => h.update(c)).on('end', res).on('error', rej));
+    return { pkg: null, nombre: path.basename(archivo).replace(/\.apk$/i, ''), version: '', tv: null, sha256: h.digest('hex'), bytes: st.size };
+  }
+
+  // paquete -> ruta del APK instalado (la ruta cambia en cada instalación)
+  async paquetesInstalados() {
+    const r = await this.adb(['shell', 'pm', 'list', 'packages', '-3', '-f']);
+    const m = new Map();
+    for (const l of r.out.split(/\r?\n/)) {
+      const x = l.trim().match(/^package:(.+)=([A-Za-z0-9_.]+)$/);
+      if (x) m.set(x[2], x[1]);
     }
-    return { pkg, nombre, version, tv, sha256: hash };
+    return m;
   }
 
   async instalarApk(archivo) {
     if (this.fase !== 'lista') throw new Error('Enciende la TV primero.');
     const info = await this.infoApk(archivo);
+    const antes = await this.paquetesInstalados();
     const r = await this.adb(['install', '-r', archivo], 300000);
     if (!/Success/.test(r.out)) throw new Error('No se pudo instalar: ' + (r.out + r.err).trim().split('\n').pop());
-    if (!info.pkg) {
-      const p = await this.adb(['shell', 'pm', 'list', 'packages', '-3']);
-      const pk = p.out.split('\n').map(s => s.replace('package:', '').trim()).filter(Boolean);
-      info.pkg = pk[pk.length - 1] || null;
+    const despues = await this.paquetesInstalados();
+    const nuevos = [...despues].filter(([p, ruta]) => antes.get(p) !== ruta).map(([p]) => p);
+    info.pkg = nuevos.find(p => PKG_OK.test(p)) || null;
+    if (info.pkg) {
+      const d = await this.adb(['shell', 'dumpsys', 'package', info.pkg]);
+      const v = d.out.match(/versionName=(\S{1,40})/);
+      if (v) info.version = v[1];
+      const q = await this.adb(['shell', 'cmd', 'package', 'query-activities', '--brief', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LEANBACK_LAUNCHER', info.pkg]);
+      info.tv = q.out.includes(info.pkg + '/');
     }
     const apps = leerJson(RUTAS.apps, []).filter(x => x.pkg !== info.pkg);
     apps.push({ ...info, instalada: new Date().toISOString() });
@@ -390,6 +409,7 @@ class Motor extends EventEmitter {
 
   async abrirApp(pkg) {
     if (this.fase !== 'lista') throw new Error('Enciende la TV primero.');
+    validarPkg(pkg);
     let r = await this.adb(['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1']);
     if (!/Events injected: 1/.test(r.out)) {
       r = await this.adb(['shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1']);
@@ -398,6 +418,7 @@ class Motor extends EventEmitter {
   }
 
   async quitarApp(pkg) {
+    validarPkg(pkg);
     if (this.fase === 'lista') await this.adb(['uninstall', pkg]);
     guardarJson(RUTAS.apps, leerJson(RUTAS.apps, []).filter(x => x.pkg !== pkg));
   }
@@ -422,7 +443,14 @@ class Motor extends EventEmitter {
       for (const e of fs.readdirSync(de, { withFileTypes: true })) {
         const s = path.join(de, e.name), d = path.join(a, e.name);
         if (e.isDirectory()) copiar(s, d);
-        else if (!fs.existsSync(d)) { try { fs.linkSync(s, d); } catch { fs.copyFileSync(s, d); } }
+        else {
+          // Si el SDK se actualizó, la copia se renueva (para recibir sus arreglos de seguridad)
+          let igual = false;
+          try { const a = fs.statSync(s), b = fs.statSync(d); igual = a.ino === b.ino || (a.size === b.size && a.mtimeMs === b.mtimeMs); } catch {}
+          if (igual) continue;
+          try { fs.rmSync(d, { force: true }); } catch {}
+          try { fs.linkSync(s, d); } catch { fs.copyFileSync(s, d); }
+        }
       }
     };
     copiar(origen, EMU_PRIVADO);
@@ -435,7 +463,7 @@ class Motor extends EventEmitter {
   }
 
   async estadoBlindaje() {
-    const r = await sh('powershell', ['-NoProfile', '-Command',
+    const r = await sh(POWERSHELL, ['-NoProfile', '-Command',
       `(Get-NetFirewallRule -Group '${FW_NOMBRE}' -ErrorAction SilentlyContinue | Measure-Object).Count`], { timeout: 30000 });
     const n = parseInt(r.out.trim(), 10) || 0;
     return { activo: n > 0 && fs.existsSync(RUTAS.emuladorPrivado), reglas: n };
@@ -449,37 +477,41 @@ class Motor extends EventEmitter {
     const lista = s => s.split(',').map(x => `'${x}'`).join(',');
     const noDns = lista('0.0.0.0-1.1.1.0,1.1.1.2-8.8.8.7,8.8.8.9-255.255.255.255');
     const noLoop = lista('0.0.0.0-126.255.255.255,128.0.0.0-255.255.255.255');
-    const lineas = [`$ErrorActionPreference='Stop'`, `Remove-NetFirewallRule -Group '${FW_NOMBRE}' -ErrorAction SilentlyContinue`];
-    for (const exe of exes) {
-      const p = exe.replace(/'/g, "''");
-      const base = `-Group '${FW_NOMBRE}' -Program '${p}' -Profile Any -Enabled True`;
+    const exesPs = exes.map(e => `'${e.replace(/'/g, "''")}'`).join(',');
+    const g = `-Group '${FW_NOMBRE}' -Program $e -Profile Any -Enabled True`;
+    const lineas = [
+      `$ErrorActionPreference='Stop'`,
+      `Remove-NetFirewallRule -Group '${FW_NOMBRE}' -ErrorAction SilentlyContinue`,
+      `foreach ($e in @(${exesPs})) {`,
       // UDP: nada sale, salvo consultas DNS a 1.1.1.1 / 8.8.8.8
-      lineas.push(`New-NetFirewallRule -DisplayName '${FW_NOMBRE} (UDP)' ${base} -Direction Outbound -Protocol UDP -RemotePort '1-52','54-65535' -Action Block | Out-Null`);
-      lineas.push(`New-NetFirewallRule -DisplayName '${FW_NOMBRE} (DNS)' ${base} -Direction Outbound -Protocol UDP -RemotePort 53 -RemoteAddress ${noDns} -Action Block | Out-Null`);
+      `New-NetFirewallRule -DisplayName '${FW_NOMBRE} (UDP)' ${g} -Direction Outbound -Protocol UDP -RemotePort '1-52','54-65535' -Action Block | Out-Null`,
+      `New-NetFirewallRule -DisplayName '${FW_NOMBRE} (DNS)' ${g} -Direction Outbound -Protocol UDP -RemotePort 53 -RemoteAddress ${noDns} -Action Block | Out-Null`,
       // TCP: el emulador solo habla con el filtro local; nada directo hacia afuera
-      lineas.push(`New-NetFirewallRule -DisplayName '${FW_NOMBRE} (TCP)' ${base} -Direction Outbound -Protocol TCP -RemoteAddress ${noLoop} -Action Block | Out-Null`);
+      `New-NetFirewallRule -DisplayName '${FW_NOMBRE} (TCP)' ${g} -Direction Outbound -Protocol TCP -RemoteAddress ${noLoop} -Action Block | Out-Null`,
       // Nadie de la red puede entrar al emulador
-      lineas.push(`New-NetFirewallRule -DisplayName '${FW_NOMBRE} (entrada)' ${base} -Direction Inbound -RemoteAddress ${noLoop} -Action Block | Out-Null`);
-    }
-    return this.ejecutarComoAdmin(lineas, 'blindaje');
+      `New-NetFirewallRule -DisplayName '${FW_NOMBRE} (entrada)' ${g} -Direction Inbound -RemoteAddress ${noLoop} -Action Block | Out-Null`,
+      `}`,
+    ];
+    return this.ejecutarComoAdmin(lineas);
   }
 
   async quitarBlindaje() {
     if (this.fase !== 'apagada') throw new Error('Apaga la TV primero.');
-    await this.ejecutarComoAdmin([`Remove-NetFirewallRule -Group '${FW_NOMBRE}' -ErrorAction SilentlyContinue`], 'quitar-blindaje');
+    await this.ejecutarComoAdmin([`Remove-NetFirewallRule -Group '${FW_NOMBRE}' -ErrorAction SilentlyContinue`]);
     await fsp.rm(EMU_PRIVADO, { recursive: true, force: true }).catch(() => {});
   }
 
   // Abre UNA ventana de permiso de Windows (UAC). Si dices que no, no pasa nada.
-  async ejecutarComoAdmin(lineas, nombre) {
-    const ps1 = path.join(BASE, nombre + '.ps1');
-    const marca = path.join(BASE, nombre + '.ok');
-    await fsp.rm(marca, { force: true });
-    fs.writeFileSync(ps1, '﻿' + [...lineas, `Set-Content -LiteralPath '${marca.replace(/'/g, "''")}' -Value ok`].join('\r\n'), 'utf8');
-    const r = await sh('powershell', ['-NoProfile', '-Command',
-      `try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"${ps1}"' -ErrorAction Stop; 'ok' } catch { 'cancelado' }`], { timeout: 180000 });
+  // Las órdenes viajan codificadas en la propia línea de comandos: no hay ningún
+  // archivo en disco que otro programa pueda cambiar mientras aparece el permiso.
+  async ejecutarComoAdmin(lineas) {
+    const cod = Buffer.from([...lineas, 'exit 0'].join('\n'), 'utf16le').toString('base64');
+    if (cod.length > 30000) throw new Error('Demasiadas reglas para una sola orden.');
+    const ps = POWERSHELL.replace(/'/g, "''");
+    const r = await sh(POWERSHELL, ['-NoProfile', '-Command',
+      `try { $p = Start-Process -FilePath '${ps}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','${cod}' -ErrorAction Stop; 'fin ' + $p.ExitCode } catch { 'cancelado' }`], { timeout: 180000 });
     if (/cancelado/.test(r.out)) throw new Error('Cancelaste el permiso de Windows; no se cambió nada.');
-    if (!fs.existsSync(marca)) throw new Error('Windows no aplicó las reglas.');
+    if (!/fin 0/.test(r.out)) throw new Error('Windows no aplicó las reglas.');
     return true;
   }
 
@@ -490,8 +522,12 @@ class Motor extends EventEmitter {
     if (this.fase !== 'lista') throw new Error('Enciende la TV primero.');
     const llegaron = [];
     const udp = dgram.createSocket('udp4');
-    const tcp = net.createServer(c => { llegaron.push({ p: 'TCP', de: c.remoteAddress }); c.destroy(); });
-    udp.on('message', m => llegaron.push({ p: 'UDP', a: m.toString().trim() }));
+    // Solo cuenta lo que llega desde esta misma PC (el emulador): otro equipo de
+    // la red no puede falsear ni estropear la prueba.
+    const propias = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1',
+      ...Object.values(os.networkInterfaces()).flat().filter(Boolean).flatMap(i => [i.address, '::ffff:' + i.address])]);
+    const tcp = net.createServer(c => { if (propias.has(c.remoteAddress)) llegaron.push({ p: 'TCP', de: c.remoteAddress }); c.destroy(); });
+    udp.on('message', (m, ri) => { if (propias.has(ri.address)) llegaron.push({ p: 'UDP', a: m.toString().trim() }); });
     await new Promise(r => udp.bind(0, '0.0.0.0', r));
     await new Promise(r => tcp.listen(0, '0.0.0.0', r));
     const pu = udp.address().port, pt = tcp.address().port;

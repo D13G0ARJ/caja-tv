@@ -1,11 +1,11 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const { Motor, RUTAS, BASE } = require('./src/motor');
-const { iniciarControl } = require('./src/control');
+const { iniciarControl, ipLocal } = require('./src/control');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
@@ -14,15 +14,26 @@ let win = null;
 let control = null;
 let saliendo = false;
 
-function config() {
+function config(nuevoToken = false) {
   let c = {};
   try { c = JSON.parse(fs.readFileSync(RUTAS.config, 'utf8')); } catch {}
-  if (!c.token) {
-    c.token = crypto.randomBytes(12).toString('hex');
+  if (!c.token || nuevoToken) {
+    c.token = crypto.randomBytes(16).toString('hex');
     fs.mkdirSync(BASE, { recursive: true });
     fs.writeFileSync(RUTAS.config, JSON.stringify(c, null, 2));
   }
   return c;
+}
+
+// El control escucha solo en la IP de casa; si la IP cambió, se vuelve a abrir.
+async function abrirControl() {
+  if (control && control.server && control.ip === ipLocal()) return;
+  if (control && control.cerrar) await control.cerrar().catch(() => {});
+  try {
+    control = await iniciarControl({ motor, token: config().token });
+  } catch (e) {
+    control = { url: null, error: 'No pude abrir el puerto 8797 para el control: ' + e.message };
+  }
 }
 
 const enviar = (canal, dato) => { if (win && !win.isDestroyed()) win.webContents.send(canal, dato); };
@@ -50,13 +61,11 @@ function crearVentana() {
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(async () => {
+  // La interfaz no necesita ningún permiso (cámara, micrófono, notificaciones…)
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   crearVentana();
-  const c = config();
-  try {
-    control = await iniciarControl({ motor, token: c.token });
-  } catch (e) {
-    control = { url: null, error: 'No pude abrir el puerto 8797 para el control: ' + e.message };
-  }
+  await abrirControl();
 });
 
 const manejar = (canal, fn) => ipcMain.handle(canal, async (_e, ...a) => {
@@ -88,9 +97,17 @@ manejar('quitarBlindaje', () => motor.quitarBlindaje());
 manejar('tecla', k => motor.tecla(k));
 manejar('pantallaCompleta', () => motor.pantallaCompleta('alternar'));
 manejar('control', async () => {
+  await abrirControl();
   if (!control || !control.url) return { error: control && control.error };
   const qr = await QRCode.toDataURL(control.url, { margin: 1, width: 360, color: { dark: '#0c0e13', light: '#ffffff' } });
   return { url: control.url, qr };
+});
+
+// Código nuevo: el teléfono que tenía el anterior deja de funcionar
+manejar('nuevoCodigo', async () => {
+  const c = config(true);
+  if (control && control.cambiarCodigo) control.cambiarCodigo(c.token);
+  return true;
 });
 
 app.on('before-quit', async e => {

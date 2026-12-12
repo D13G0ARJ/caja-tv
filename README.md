@@ -32,15 +32,18 @@ It was built for one job: installing an `.apk` you don't fully trust and watchin
 | Layer | What it does |
 |---|---|
 | Virtual machine | Android runs in the emulator's hypervisor-backed VM. It can't see your disks, files or programs. |
-| Network filter | Every TCP connection from Android goes through a local filtering proxy (`-http-proxy`). Apps can't bypass it. Public internet is allowed; your PC (`10.0.2.2` → `127.0.0.1`), private ranges and your LAN are refused. The proxy connects to the IP it verified, so DNS-rebinding tricks fail. |
+| Network filter | Every TCP connection from Android goes through a local filtering proxy (`-http-proxy`). Apps can't bypass it. Only public **IPv4** internet is allowed. Your PC (`10.0.2.2` → `127.0.0.1`), private and reserved ranges, your LAN, this PC's own addresses and your home's public IP (hairpin NAT) are refused. All IPv6 destinations are refused too, so tricks like `::ffff:7f00:1` don't work. The proxy resolves names with its own resolver (no hosts file, no LAN name lookups), refuses single-label names like `router`, and connects to the IP it verified, so DNS-rebinding tricks fail. If the proxy stops, Android loses its connection: it never falls back to direct access. |
 | DNS | Android resolves through `1.1.1.1` / `8.8.8.8`, never through your router. |
-| Hardware | Camera, microphone, GPS, sensors, SD card, virtual Wi-Fi and Bluetooth are disabled. Host clipboard sharing is turned off while the box runs and restored afterwards. |
-| Phone remote | Only sends key presses *into* Android. Nothing ever comes back out. |
-| UDP shield (optional) | UDP doesn't go through the proxy, so one click (one UAC prompt) adds Windows Firewall rules for Caja TV's **private copy** of the emulator. Other emulators on your PC are not affected. |
+| Hardware | Camera, microphone, GPS, sensors, SD card, virtual Wi-Fi and Bluetooth are disabled. Host clipboard sharing is turned off while the box runs and restored afterwards. Emulator features that aren't needed for TV are switched off to shrink what Android can talk to on the PC: host-side video decoder, modem simulator, UWB, GNSS, netsim UI, usage metrics. |
+| APK files | The APK is **never opened or parsed on the PC**. The PC only computes its SHA-256; package name, version and TV support are read from Android after the install, inside the box. |
+| Phone remote | Only sends key presses *into* Android. Nothing ever comes back out. It listens only on your home network address (not on every network card), requires the secret code from the QR, checks the `Host` header, serves a strict CSP, and the code can be regenerated with one click. |
+| UDP shield (optional) | UDP doesn't go through the proxy, so one click (one UAC prompt) adds Windows Firewall rules for Caja TV's **private copy** of the emulator. Other emulators on your PC are not affected. The elevated commands are passed encoded on the command line, so there is no script file another program could swap during the UAC prompt. Caja TV asks before starting without it. |
 
 ### Known limitation (stated plainly)
 
 With the UDP shield on, UDP to **other devices on your network** (router, TV, phones) is blocked. However, **Windows does not filter loopback traffic**, so a malicious app could still send UDP packets to services **on this same PC** that listen on UDP. Your files and all TCP traffic stay blocked. The isolation test reports this as a yellow warning.
+
+The other honest caveat: Caja TV relies on the official Android emulator as its security boundary. An exploit that escapes the emulator itself (a bug in QEMU or in host-side graphics) would run with your Windows user's permissions. That kind of attack is rare and expensive, but it is not impossible. Keep the Android SDK emulator up to date.
 
 Also keep in mind: whatever you type *inside* an app (usernames, passwords) is visible to that app. Don't reuse important passwords there.
 

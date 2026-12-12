@@ -65,12 +65,15 @@ async function instalar(ruta) {
     const info = await C.infoApk(ruta);
     box.classList.remove('hidden');
     box.innerHTML = `<b></b><br>Paquete: <span class="p"></span><br>SHA-256: <span class="h"></span>`;
-    box.querySelector('b').textContent = `${info.nombre} ${info.version ? 'v' + info.version : ''} ${info.tv ? '(versión TV)' : '(versión móvil)'}`;
+    const titulo = i => `${i.nombre} ${i.version ? 'v' + i.version : ''} ${i.tv === true ? '(versión TV)' : i.tv === false ? '(versión móvil)' : ''}`;
+    box.querySelector('b').textContent = titulo(info);
     box.querySelector('.p').textContent = info.pkg || 'desconocido';
     box.querySelector('.h').textContent = info.sha256;
     if (fase !== 'lista') { toast('Enciende la TV y vuelve a soltar el APK para instalarlo.'); return; }
     toast('Instalando ' + info.nombre + ' dentro de la caja…');
     const r = await C.instalar(ruta);
+    box.querySelector('b').textContent = titulo(r);
+    box.querySelector('.p').textContent = r.pkg || 'desconocido';
     toast(r.nombre + ' instalada');
     await pintarApps();
     if (r.pkg && confirm(`${r.nombre} quedó instalada. ¿Abrirla ahora en la TV?`)) await C.abrir(r.pkg);
@@ -82,7 +85,10 @@ async function power() {
   ocupado = true;
   try {
     if (fase === 'lista') await C.apagar();
-    else if (fase === 'apagada') { await C.encender(); toast('TV lista'); pintarApps(); }
+    else if (fase === 'apagada') {
+      if (!$('#btnFw').dataset.on && !$('#btnFw').classList.contains('hidden') &&
+        !confirm('El blindaje UDP no está activo: una app podría mandar paquetes UDP a otros equipos de tu red.\n\nRecomendado: pulsa "Cancelar" y luego "Activar blindaje UDP".\n\n¿Encender igual?')) return;
+      await C.encender(); toast('TV lista'); pintarApps(); }
   } catch (err) { toast(err.message, true); }
   finally { ocupado = false; }
 }
@@ -195,3 +201,12 @@ document.addEventListener('drop', e => {
     else $('#url').textContent = c.error || 'Control no disponible';
   } catch (err) { $('#url').textContent = err.message; }
 })();
+
+$('#btnCodigo').onclick = async () => {
+  if (!confirm('¿Crear un código nuevo? Tendrás que volver a escanear el QR en el teléfono.')) return;
+  try {
+    await C.nuevoCodigo();
+    const c = await C.control();
+    if (c.url) { $('#qr').src = c.qr; $('#url').textContent = c.url; toast('Código nuevo listo: escanea el QR otra vez'); }
+  } catch (err) { toast(err.message, true); }
+};
