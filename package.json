@@ -1,6 +1,6 @@
 {
   "name": "cajatv",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Caja TV: una TV Android aislada en tu PC para correr APKs sin que puedan tocar tu equipo ni tu red, con control desde el teléfono.",
   "main": "main.js",
   "private": true,

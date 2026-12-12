@@ -26,9 +26,12 @@ function ipLocal() {
 
 function iniciarControl({ motor, puerto = 8797, token }) {
   let codigo = token;
-  const pagina = fs.readFileSync(path.join(__dirname, 'remote.html'));
+  // Saltos de línea normalizados: el navegador convierte CRLF en LF antes de
+  // calcular la huella del script, así que la página y la huella deben usar LF.
+  const html = fs.readFileSync(path.join(__dirname, 'remote.html'), 'utf8').replace(/\r\n?/g, '\n');
+  const pagina = Buffer.from(html, 'utf8');
   // CSP: solo se ejecuta el script propio de la página (por su huella)
-  const m = pagina.toString('utf8').match(/<script>([\s\S]*?)<\/script>/);
+  const m = html.match(/<script>([\s\S]*?)<\/script>/);
   const hash = m ? crypto.createHash('sha256').update(m[1], 'utf8').digest('base64') : '';
   const csp = `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   const seguridad = { 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
