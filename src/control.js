@@ -52,7 +52,7 @@ function iniciarControl({ motor, puerto = 8797, token }) {
     if (!u.pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }
     if (!igual(u.searchParams.get('t'))) return json(res, 401, { error: 'codigo' });
 
-    if (u.pathname === '/api/ping') return json(res, 200, { tv: motor.fase === 'lista' });
+    if (u.pathname === '/api/ping') return json(res, 200, { tv: motor.fase === 'lista', audio: !!(motor.audio && motor.audio.cambio) });
 
     if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
     let body = '';
@@ -68,6 +68,11 @@ function iniciarControl({ motor, puerto = 8797, token }) {
       if (u.pathname === '/api/full') {
         const estado = await motor.pantallaCompleta('alternar');
         return json(res, 200, { ok: true, estado, tv: motor.fase === 'lista' });
+      }
+      if (u.pathname === '/api/reiniciar') {
+        if (motor.fase !== 'lista') return json(res, 200, { ok: false, tv: false });
+        motor.reiniciar().catch(() => {});
+        return json(res, 200, { ok: true, tv: true });
       }
       if (u.pathname === '/api/text') {
         const ok = await motor.texto(String(d.s || '').slice(0, 200));

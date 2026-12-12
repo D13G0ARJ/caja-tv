@@ -26,6 +26,8 @@ Nació para una tarea concreta: instalar un `.apk` del que no te fías del todo 
 - **Arranque rápido.** Tras el primer arranque enciende en unos 10 segundos gracias a los snapshots del emulador. Si alguna vez un snapshot sale en negro, Caja TV lo repara y arranca en frío sola.
 - **Prueba de aislamiento integrada.** Desde *dentro* del Android intenta llegar a tu PC y a tu red por TCP y UDP, mientras unos receptores en la PC registran cualquier cosa que llegue. Muestra el resultado tal cual es.
 - **Restablecer de fábrica.** Un clic y la caja vuelve a un Android limpio.
+- **Sin pausas accidentales.** Como una TV de verdad, la caja no tiene pantalla táctil: los clics del mouse sobre su ventana (por ejemplo, desde una app de touchpad remoto) no le llegan al Android. Usa el control del teléfono o el teclado.
+- **Recuperar el sonido.** Si cambias la salida de audio de Windows con la TV encendida, el emulador se queda mudo. Caja TV lo detecta y ofrece un botón **Recuperar sonido** en la PC y en el control del teléfono.
 
 ## Cómo funciona el aislamiento
 

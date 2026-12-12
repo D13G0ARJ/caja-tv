@@ -26,6 +26,8 @@ It was built for one job: installing an `.apk` you don't fully trust and watchin
 - **Fast start.** About 10 seconds after the first boot, thanks to emulator snapshots. If a snapshot ever comes back as a black screen, Caja TV repairs it and cold-boots on its own.
 - **Built-in isolation test.** From *inside* Android it tries to reach your PC and your LAN over TCP and UDP, while listeners on the PC record anything that gets through. The results are shown honestly.
 - **Factory reset.** One click wipes the box back to a clean Android.
+- **No accidental pauses.** Like a real TV, the box has no touchscreen: stray mouse clicks on its window (for example from a remote touchpad app) never reach Android. Use the phone remote or the keyboard.
+- **Sound recovery.** If you switch Windows' audio output while the TV is on, the emulator goes silent. Caja TV notices and offers a **Recover sound** button on the PC and on the phone remote.
 
 ## How the isolation works
 

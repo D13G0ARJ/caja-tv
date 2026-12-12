@@ -191,6 +191,7 @@ document.addEventListener('drop', e => {
 (async () => {
   const e = await C.estado();
   pintarFase(e.fase);
+  pintarAudio(e.audioCambio);
   if (!e.sdk) toast('No encuentro el emulador de Android en esta PC.', true);
   else if (!e.imagen) $('#setup').classList.remove('hidden');
   pintarApps();
@@ -201,6 +202,15 @@ document.addEventListener('drop', e => {
     else $('#url').textContent = c.error || 'Control no disponible';
   } catch (err) { $('#url').textContent = err.message; }
 })();
+
+function pintarAudio(c) { $('#avisoAudio').classList.toggle('hidden', !c); }
+C.on('audio', pintarAudio);
+$('#btnSonido').onclick = async () => {
+  $('#btnSonido').disabled = true;
+  try { toast('Reiniciando la TV para recuperar el sonido…'); await C.reiniciar(); toast('TV lista, con sonido'); pintarApps(); }
+  catch (err) { toast(err.message, true); }
+  finally { $('#btnSonido').disabled = false; }
+};
 
 $('#btnCodigo').onclick = async () => {
   if (!confirm('¿Crear un código nuevo? Tendrás que volver a escanear el QR en el teléfono.')) return;

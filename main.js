@@ -44,6 +44,7 @@ motor.on('fase', f => {
   else if (f.fase === 'apagada' || f.fase === 'apagando') globalShortcut.unregister('F11');
 });
 motor.on('pantalla', e => enviar('pantalla', e));
+motor.on('audio', c => enviar('audio', c));
 motor.on('bloqueo', m => enviar('bloqueo', m));
 
 function crearVentana() {
@@ -90,6 +91,7 @@ manejar('instalar', f => motor.instalarApk(f));
 manejar('abrir', pkg => motor.abrirApp(pkg));
 manejar('quitar', pkg => motor.quitarApp(pkg));
 manejar('restablecer', () => motor.restablecer());
+manejar('reiniciar', () => motor.reiniciar());
 manejar('probar', async () => { const r = await motor.probarAislamiento(); return { ok: r.ok, items: r.items }; });
 manejar('blindaje', () => motor.estadoBlindaje());
 manejar('activarBlindaje', () => motor.activarBlindaje());

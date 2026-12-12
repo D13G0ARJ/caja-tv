@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('caja', {
   abrir: p => llamar('abrir', p),
   quitar: p => llamar('quitar', p),
   restablecer: () => llamar('restablecer'),
+  reiniciar: () => llamar('reiniciar'),
   probar: () => llamar('probar'),
   blindaje: () => llamar('blindaje'),
   activarBlindaje: () => llamar('activarBlindaje'),
@@ -27,7 +28,7 @@ contextBridge.exposeInMainWorld('caja', {
   pantallaCompleta: () => llamar('pantallaCompleta'),
   rutaDe: file => webUtils.getPathForFile(file),
   on: (canal, fn) => {
-    if (!['fase', 'progreso', 'bloqueo', 'pantalla'].includes(canal)) return;
+    if (!['fase', 'progreso', 'bloqueo', 'pantalla', 'audio'].includes(canal)) return;
     ipcRenderer.on(canal, (_e, d) => fn(d));
   },
 });

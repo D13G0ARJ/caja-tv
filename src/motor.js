@@ -14,6 +14,7 @@ const { EventEmitter } = require('events');
 const { startProxy } = require('./proxy');
 const { Consola } = require('./consola');
 const { Teclas } = require('./teclas');
+const { VigiaAudio } = require('./audio');
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const SDK = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || path.join(LOCAL, 'Android', 'Sdk');
@@ -82,6 +83,8 @@ class Motor extends EventEmitter {
     this.fase = 'apagada'; // apagada | encendiendo | lista | apagando
     this.clipPrevio = null;
     this.wipeSiguiente = false;
+    this.audio = new VigiaAudio();
+    this.audio.on('cambio', c => this.emit('audio', c));
     fs.mkdirSync(BASE, { recursive: true });
   }
 
@@ -97,6 +100,7 @@ class Motor extends EventEmitter {
       fase: this.fase,
       apps: leerJson(RUTAS.apps, []),
       proxy: this.proxy ? this.proxy.stats : null,
+      audioCambio: this.audio.cambio,
     };
   }
 
@@ -150,6 +154,9 @@ class Motor extends EventEmitter {
       'hw.lcd.width': 1920, 'hw.lcd.height': 1080, 'hw.lcd.density': 320, 'hw.initialOrientation': 'landscape',
       'hw.ramSize': 4096, 'vm.heapSize': 512, 'hw.cpu.ncore': 4, 'disk.dataPartition.size': '8G',
       'hw.keyboard': 'yes', 'hw.dPad': 'yes', 'hw.mainKeys': 'no', 'hw.trackBall': 'no',
+      // Como una TV de verdad: sin pantalla táctil. Los clics del mouse sobre la
+      // ventana (p. ej. un touchpad remoto) no le llegan al Android ni pausan nada.
+      'hw.screen': 'no-touch',
       // Sin hardware que pueda espiar ni compartir nada
       'hw.camera.back': 'none', 'hw.camera.front': 'none', 'hw.audioInput': 'no', 'hw.audioOutput': 'yes',
       'hw.gps': 'no', 'hw.accelerometer': 'no', 'hw.gyroscope': 'no',
@@ -162,6 +169,18 @@ class Motor extends EventEmitter {
     };
     fs.writeFileSync(path.join(RUTAS.avdDir, 'config.ini'),
       Object.entries(cfg).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
+  }
+
+  // Ajustes que se añadieron después de crear el dispositivo
+  ajustarAvd() {
+    const f = path.join(RUTAS.avdDir, 'config.ini');
+    let s = fs.readFileSync(f, 'utf8');
+    const poner = (k, v) => {
+      const re = new RegExp('^' + k.replace(/\./g, '\\.') + '=.*$', 'm');
+      s = re.test(s) ? s.replace(re, `${k}=${v}`) : s.replace(/\n?$/, `\n${k}=${v}\n`);
+    };
+    poner('hw.screen', 'no-touch');
+    fs.writeFileSync(f, s);
   }
 
   avdAlDia() {
@@ -210,6 +229,7 @@ class Motor extends EventEmitter {
     if (!e.sdk) throw new Error('No encuentro el emulador de Android en ' + SDK);
     if (!e.imagen) throw new Error('Falta preparar la imagen de Android TV.');
     if (!e.avd || !this.avdAlDia()) await this.recrearAvd();
+    this.ajustarAvd();
     if (await puertoOcupado(CONSOLE_PORT) || await puertoOcupado(ADB_PORT)) {
       throw new Error(`El puerto ${CONSOLE_PORT} está ocupado (¿ya hay otro emulador abierto?).`);
     }
@@ -257,6 +277,7 @@ class Motor extends EventEmitter {
         this.consola = new Consola(CONSOLE_PORT, EMU_HOME);
         this.teclas = new Teclas(RUTAS.adb, this.serial);
         this.teclas.abrir();
+        this.audio.iniciar();
         this.setFase('lista');
         return;
       }
@@ -330,11 +351,20 @@ class Motor extends EventEmitter {
     this.proc = null;
     if (this.consola) { this.consola.cerrarSock(); this.consola = null; }
     if (this.teclas) { this.teclas.cerrar(); this.teclas = null; }
+    this.audio.detener();
     if (this.proxy) { try { this.proxy.server.close(); } catch {} this.proxy = null; }
     this.serial = null;
     fs.rm(path.join(BASE, 'ventana.json'), { force: true }, () => {});
     this.portapapelesRestaurar().catch(() => {});
     if (this.fase !== 'apagada') this.setFase('apagada');
+  }
+
+  // Apagar y volver a encender (recupera el sonido si cambió la salida de audio)
+  async reiniciar() {
+    if (this.fase !== 'lista') return false;
+    await this.apagar();
+    await this.encender();
+    return true;
   }
 
   // ---------- pantalla completa (ventana de la TV sin bordes, a todo el monitor) ----------

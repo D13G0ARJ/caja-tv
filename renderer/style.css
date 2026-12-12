@@ -89,3 +89,7 @@ p { margin: 0; }
 
 .checks li.warn::before { background: #f0b44c33; }
 .checks li.warn::after { content: "!"; position: absolute; left: 6px; top: 0; color: var(--warn); font-weight: 700; font-size: 12px; }
+
+.avisoAudio { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 190, 80, .1); border: 1px solid rgba(255, 190, 80, .35); }
+.avisoAudio p { margin: 0 0 10px; color: #ffd28a; font-size: 13px; line-height: 1.4; }
+.avisoAudio.hidden { display: none; }

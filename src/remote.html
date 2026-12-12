@@ -35,6 +35,9 @@
   #kbd { width:100%; max-width:380px; display:flex; gap:8px; }
   #kbd input { flex:1; height:48px; border-radius:14px; border:1px solid #ffffff14; background:var(--pad); color:var(--txt); padding:0 14px; font-size:16px; user-select:text; -webkit-user-select:text; }
   #kbd button { width:72px; height:48px; border-radius:14px; background:var(--acc); color:#06120d; font-weight:600; }
+  button.aviso { display:block; width:100%; max-width:380px; margin:10px auto 0; padding:14px 16px; border:0; border-radius:14px; background:#3a2a12; color:#ffd28a; font:inherit; font-size:14px; line-height:1.35; text-align:center; cursor:pointer; }
+  button.aviso[hidden] { display:none; }
+  button.aviso b { color:#fff; }
   #err { display:none; max-width:380px; text-align:center; color:var(--warn); font-size:13px; }
 </style>
 </head>
@@ -75,6 +78,7 @@
     <button type="submit">Enviar</button>
   </form>
   <div id="err"></div>
+  <button id="sonido" class="aviso" hidden>Se perdió el sonido: cambió la salida de audio de la PC. <b>Toca para recuperarlo</b> (la TV se reinicia, ~1 min)</button>
 
 <script>
   const token = new URLSearchParams(location.search).get('t') || '';
@@ -117,8 +121,16 @@
       const r = await fetch('/api/ping?t=' + encodeURIComponent(token));
       if (r.status === 401) return setOn(false, 'código inválido');
       const j = await r.json(); setOn(true, j.tv ? 'conectado' : 'TV apagada');
+      document.getElementById('sonido').hidden = !j.audio;
     } catch { setOn(false); }
   }
+  document.getElementById('sonido').addEventListener('click', () => {
+    if (navigator.vibrate) navigator.vibrate(12);
+    document.getElementById('sonido').hidden = true;
+    setOn(true, 'reiniciando la TV…');
+    send('/api/reiniciar', {});
+  });
+
   ping(); setInterval(ping, 5000);
 </script>
 </body>
