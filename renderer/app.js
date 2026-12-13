@@ -220,3 +220,27 @@ $('#btnCodigo').onclick = async () => {
     if (c.url) { $('#qr').src = c.qr; $('#url').textContent = c.url; toast('Código nuevo listo: escanea el QR otra vez'); }
   } catch (err) { toast(err.message, true); }
 };
+
+// ---------- salida de audio fija de la TV ----------
+async function pintarSalidas() {
+  const sel = $('#salida');
+  try {
+    const { lista, actual } = await C.salidas();
+    while (sel.options.length > 1) sel.remove(1);
+    for (const s of lista) { const o = document.createElement('option'); o.value = s.id; o.textContent = s.nombre; sel.appendChild(o); }
+    // Si la elegida ya no está conectada, se muestra como aviso sin cambiar la elección guardada
+    if (actual && !lista.some(s => s.id === actual)) {
+      const o = document.createElement('option'); o.value = actual; o.textContent = 'Salida elegida (no conectada ahora)'; sel.appendChild(o);
+    }
+    sel.value = actual || '';
+  } catch (err) { toast(err.message, true); }
+}
+$('#salida').onchange = async e => {
+  const sel = e.target; sel.disabled = true;
+  try {
+    await C.elegirSalida(sel.value);
+    toast(sel.value ? 'Listo: la TV sonará siempre por esa salida (desde el próximo encendido)' : 'Listo: la TV usará la salida predeterminada de Windows (desde el próximo encendido)');
+  } catch (err) { toast(err.message, true); pintarSalidas(); }
+  finally { sel.disabled = false; }
+};
+pintarSalidas();

@@ -73,11 +73,12 @@ while ($true) {
 const SEG_SILENCIO = 40;
 
 class VigiaAudio extends EventEmitter {
-  constructor() { super(); this.proc = null; this.reiniciarEstado(); }
+  // fija = la TV tiene su propia salida: los cambios de la predeterminada de Windows no le afectan
+  constructor() { super(); this.proc = null; this.fija = false; this.reiniciarEstado(); }
 
   reiniciarEstado() {
     this.inicial = null; this.cambio = false;
-    this.salidaCambio = false; this.mudo = false; this.silencio = 0;
+    this.salidaCambio = false; this.mudo = false; this.silencio = 0; this.conSesion = false;
   }
 
   // cambio = hay que ofrecer "Recuperar sonido" (cambió la salida o el emulador quedó mudo)
@@ -112,9 +113,11 @@ class VigiaAudio extends EventEmitter {
     const [id, pk] = String(linea).trim().split('|');
     if (id && id !== 'error') {
       if (this.inicial === null) this.inicial = id;
-      this.salidaCambio = id !== this.inicial;
+      this.salidaCambio = !this.fija && id !== this.inicial;
     }
     const pico = parseFloat(pk);
+    // El emulador abrió el audio en Windows: ya se le puede fijar la salida
+    if (pico >= 0 && !this.conSesion) { this.conSesion = true; this.emit('sesion'); }
     if (pico > 0) {
       this.silencio = 0;
       if (this.mudo) this.mudo = false;

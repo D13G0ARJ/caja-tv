@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('caja', {
   quitarBlindaje: () => llamar('quitarBlindaje'),
   control: () => llamar('control'),
   nuevoCodigo: () => llamar('nuevoCodigo'),
+  salidas: () => llamar('salidas'),
+  elegirSalida: dev => llamar('elegirSalida', dev),
   pantallaCompleta: () => llamar('pantallaCompleta'),
   rutaDe: file => webUtils.getPathForFile(file),
   on: (canal, fn) => {

@@ -25,6 +25,12 @@ function config(nuevoToken = false) {
   return c;
 }
 
+// Salida de audio elegida para la TV (se aplica cuando el emulador abre el audio)
+{
+  const c = config();
+  if (typeof c.salidaAudio === 'string') { motor.salidaAudio = c.salidaAudio; motor.audio.fija = !!c.salidaAudio; }
+}
+
 // El control escucha solo en la IP de casa; si la IP cambió, se vuelve a abrir.
 async function abrirControl() {
   if (control && control.server && control.ip === ipLocal()) return;
@@ -106,6 +112,18 @@ manejar('control', async () => {
 });
 
 // Código nuevo: el teléfono que tenía el anterior deja de funcionar
+manejar('salidas', async () => {
+  const c = config();
+  return { lista: await motor.listarSalidas(), actual: typeof c.salidaAudio === 'string' ? c.salidaAudio : null };
+});
+manejar('elegirSalida', async dev => {
+  dev = typeof dev === 'string' ? dev : '';
+  if (dev && !(await motor.listarSalidas()).some(s => s.id === dev)) throw new Error('Esa salida de audio ya no está disponible');
+  const c = config();
+  c.salidaAudio = dev;
+  fs.writeFileSync(RUTAS.config, JSON.stringify(c, null, 2));
+  return motor.elegirSalida(dev);
+});
 manejar('nuevoCodigo', async () => {
   const c = config(true);
   if (control && control.cambiarCodigo) control.cambiarCodigo(c.token);

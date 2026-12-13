@@ -15,6 +15,7 @@ const { startProxy } = require('./proxy');
 const { Consola } = require('./consola');
 const { Teclas } = require('./teclas');
 const { VigiaAudio } = require('./audio');
+const { listarSalidas, fijarSalida } = require('./salida');
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const SDK = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || path.join(LOCAL, 'Android', 'Sdk');
@@ -86,6 +87,10 @@ class Motor extends EventEmitter {
     this.audio = new VigiaAudio();
     this.audio.on('cambio', c => this.emit('audio', c));
     this.audio.on('silencio', seg => this.revisarMudo(seg).catch(() => {}));
+    // undefined = el usuario nunca eligió (no se toca Windows); '' = la
+    // predeterminada de Windows; '{0.0.0.00000000}.{…}' = salida fija.
+    this.salidaAudio = undefined;
+    this.audio.on('sesion', () => this.aplicarSalida().catch(() => {}));
     fs.mkdirSync(BASE, { recursive: true });
   }
 
@@ -405,6 +410,25 @@ class Motor extends EventEmitter {
     fs.rm(path.join(BASE, 'ventana.json'), { force: true }, () => {});
     this.portapapelesRestaurar().catch(() => {});
     if (this.fase !== 'apagada') this.setFase('apagada');
+  }
+
+  // ---------- salida de audio fija ----------
+  listarSalidas() { return listarSalidas(); }
+
+  async aplicarSalida() {
+    if (this.salidaAudio === undefined) return 'sin-eleccion';
+    const r = await fijarSalida(EMU_PRIVADO, this.salidaAudio);
+    this.diag('SALIDA_AUDIO', { salida: this.salidaAudio || 'predeterminada', resultado: r });
+    return r;
+  }
+
+  // Devuelve 'ok' (aplicada: rige desde el próximo encendido si la TV ya
+  // estaba sonando), 'sin-sesion'/'apagada' (se aplica al encender) u otro error.
+  async elegirSalida(dev) {
+    this.salidaAudio = dev || '';
+    this.audio.fija = !!dev;
+    if (this.fase !== 'lista') return 'apagada';
+    return this.aplicarSalida();
   }
 
   // El emulador lleva rato entregando silencio absoluto a Windows. Puede ser el
