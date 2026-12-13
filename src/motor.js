@@ -407,31 +407,33 @@ class Motor extends EventEmitter {
     if (this.fase !== 'apagada') this.setFase('apagada');
   }
 
-  // El emulador lleva rato entregando silencio absoluto a Windows: si Android
-  // sí está reproduciendo audio (su mezclador escribe muestras), el emulador
-  // quedó mudo y solo se recupera reiniciando la TV.
+  // El emulador lleva rato entregando silencio absoluto a Windows. Puede ser el
+  // fallo del emulador (se trabó su audio) o simplemente que la app está
+  // callada: Flujo deja su pista de audio abierta mandando ceros en el inicio
+  // (vista previa sin sonido), en la ficha de una película y en pausa. Para no
+  // confundirlos solo se avisa si, a la vez: hay un reproductor a pantalla
+  // completa, la imagen se mueve y Android está escribiendo audio. Nunca se
+  // reinicia solo: el usuario decide con el botón "Recuperar sonido".
   async revisarMudo(seg) {
-    if (this.fase !== 'lista' || !this.serial) return;
-    const leer = async () => {
-      const r = await this.adb(['shell', 'dumpsys media.audio_flinger | grep -m2 -E "Standby:|Frames written"'], 15000);
-      const activo = /Standby:\s*no/.test(r.out);
-      const m = r.out.match(/Frames written:\s*(\d+)/);
-      return { activo, frames: m ? Number(m[1]) : 0 };
-    };
-    const a = await leer();
-    await esperar(2000);
-    const b = await leer();
-    const sonando = a.activo && b.activo && b.frames > a.frames;
-    if (sonando && this.audio.silencio >= seg) {
-      this.diag('AUDIO_MUDO', { silencio_seg: this.audio.silencio, muestras: b.frames - a.frames });
+    if (this.fase !== 'lista' || !this.serial || this.audio.mudo) return;
+    const r = await this.adb(['shell',
+      'dumpsys window | grep -m1 mCurrentFocus; ' +
+      'dumpsys media.audio_flinger | grep -m2 -E "Standby:|Frames written"; ' +
+      'a=$(screencap | md5sum); sleep 2; b=$(screencap | md5sum); echo "pantalla ${a%% *} ${b%% *}"; ' +
+      'dumpsys media.audio_flinger | grep -m1 "Frames written"'], 20000);
+    const foco = (r.out.match(/mCurrentFocus=\S+ \S+ (\S+)\}/) || [])[1] || '';
+    const frames = [...r.out.matchAll(/Frames written:\s*(\d+)/g)].map(m => Number(m[1]));
+    const activo = /Standby:\s*no/.test(r.out);
+    const pant = (r.out.match(/pantalla (\w+) (\w+)/) || []);
+    const seMueve = pant.length === 3 && pant[1] !== pant[2];
+    const escribe = activo && frames.length === 2 && frames[1] > frames[0];
+    const reproductor = /play|player|video/i.test(foco);
+    const datos = { silencio_seg: this.audio.silencio, foco, escribe, seMueve };
+    if (escribe && seMueve && reproductor && this.audio.silencio >= seg) {
+      this.diag('AUDIO_MUDO', datos);
       this.audio.marcarMudo(true);
-      // Se recupera solo (máximo una vez cada 15 min, para no entrar en bucle);
-      // si vuelve a pasar antes, queda el botón "Recuperar sonido".
-      if (Date.now() - (this.ultimoAutoReinicio || 0) > 15 * 60 * 1000) {
-        this.ultimoAutoReinicio = Date.now();
-        this.diag('REINICIO_AUTO', {});
-        this.reiniciar().catch(() => {});
-      }
+    } else if (seg <= 40) {
+      this.diag('SILENCIO_NORMAL', datos); // la app está callada: no es una falla
     }
   }
 

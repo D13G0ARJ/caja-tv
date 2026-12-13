@@ -68,8 +68,9 @@ while ($true) {
 `;
 
 // Segundos seguidos con el emulador entregando silencio absoluto antes de
-// preguntar a Android si en realidad está sonando algo.
-const SEG_SILENCIO = 12;
+// revisar si de verdad debería estar sonando algo (una película real nunca
+// tiene 40 s de silencio digital exacto).
+const SEG_SILENCIO = 40;
 
 class VigiaAudio extends EventEmitter {
   constructor() { super(); this.proc = null; this.reiniciarEstado(); }
