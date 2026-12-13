@@ -10,7 +10,9 @@ const { Resolver } = require('dns');
 
 const DNS_PUBLICOS = ['1.1.1.1', '8.8.8.8'];
 const MAX_CONEXIONES = 256;
-const INACTIVIDAD_MS = 5 * 60 * 1000;
+// Conexiones calladas legítimas (notificaciones, reproductores con el búfer lleno)
+// pueden pasar minutos sin datos: solo se cierran tras 30 min (keep-alive detecta las muertas).
+const INACTIVIDAD_MS = 30 * 60 * 1000;
 
 // Rangos que nunca son "internet público"
 const V4_FIJOS = [
@@ -112,11 +114,19 @@ function startProxy({ port = 0, onLog = () => {} } = {}) {
       stats.allowed++;
       const headers = { ...req.headers };
       delete headers['proxy-connection']; delete headers['proxy-authorization'];
+      const t0 = Date.now(); let bajada = 0, motivo = null, codigo = 0;
       const up = http.request({ host: ip, port: port2, method: req.method, path: u.pathname + u.search, headers, timeout: INACTIVIDAD_MS }, r => {
+        codigo = r.statusCode;
+        r.on('data', c => { bajada += c.length; });
+        r.on('end', () => { motivo = motivo || 'completa'; });
         res.writeHead(r.statusCode, r.headers); r.pipe(res);
       });
-      up.on('timeout', () => up.destroy());
-      up.on('error', () => { try { res.writeHead(502); res.end(); } catch {} });
+      up.on('timeout', () => { motivo = 'inactividad'; up.destroy(); });
+      up.on('error', e => { motivo = motivo || 'error ' + (e.code || e.message); try { res.writeHead(502); res.end(); } catch {} });
+      res.on('close', () => {
+        if (!motivo) { motivo = 'cliente'; up.destroy(); }
+        onLog('fin', { t: 'http', host: u.hostname, port: port2, codigo, bajada, seg: Math.round((Date.now() - t0) / 1000), motivo });
+      });
       req.pipe(up);
     });
   });
@@ -132,20 +142,27 @@ function startProxy({ port = 0, onLog = () => {} } = {}) {
       }
       stats.allowed++; onLog('ok', hp.host + ':' + hp.port);
       abiertas++;
-      let cerrada = false;
+      let cerrada = false, subida = 0, bajada = 0;
+      const t0 = Date.now();
       const up = net.connect({ port: hp.port, host: ip, family: 4 }, () => {
         sock.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head && head.length) up.write(head);
         up.pipe(sock); sock.pipe(up);
       });
-      const kill = () => {
-        if (!cerrada) { cerrada = true; abiertas--; }
+      up.setKeepAlive(true, 60000); sock.setKeepAlive(true, 60000);
+      up.on('data', c => { bajada += c.length; });
+      sock.on('data', c => { subida += c.length; });
+      const kill = motivo => {
+        if (!cerrada) {
+          cerrada = true; abiertas--;
+          onLog('fin', { t: 'tunel', host: hp.host, port: hp.port, subida, bajada, seg: Math.round((Date.now() - t0) / 1000), motivo });
+        }
         up.destroy(); sock.destroy();
       };
-      up.on('error', () => { try { sock.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); } catch {} kill(); });
-      up.on('close', kill); sock.on('close', kill);
-      sock.on('error', kill);
-      up.setTimeout(INACTIVIDAD_MS, kill);
+      up.on('error', e => { try { sock.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); } catch {} kill('error servidor ' + (e.code || '')); });
+      up.on('close', () => kill('servidor')); sock.on('close', () => kill('cliente'));
+      sock.on('error', e => kill('error cliente ' + (e.code || '')));
+      up.setTimeout(INACTIVIDAD_MS, () => kill('inactividad'));
     });
   });
   server.on('clientError', (e, s) => s.destroy());

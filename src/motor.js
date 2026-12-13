@@ -89,6 +89,16 @@ class Motor extends EventEmitter {
   }
 
   log(msg) { this.emit('log', msg); }
+
+  // Registro de diagnóstico (local, nunca sale de la PC). Máx. ~5 MB.
+  diag(tipo, dato) {
+    try {
+      const f = path.join(BASE, 'diagnostico.log');
+      try { if (fs.statSync(f).size > 5 * 1024 * 1024) fs.renameSync(f, f + '.1'); } catch {}
+      const hora = new Date().toLocaleString('sv-SE').replace(' ', 'T');
+      fs.appendFileSync(f, `${hora} ${tipo} ${typeof dato === 'string' ? dato : JSON.stringify(dato)}\n`);
+    } catch {}
+  }
   setFase(f, detalle) { this.fase = f; this.emit('fase', { fase: f, detalle }); }
 
   // ---------- estado ----------
@@ -237,7 +247,12 @@ class Motor extends EventEmitter {
     this.setFase('encendiendo', 'Levantando el filtro de red…');
     let puertoProxy = 8799;
     if (await puertoOcupado(puertoProxy)) puertoProxy = 0;
-    this.proxy = await startProxy({ port: puertoProxy, onLog: (t, m) => { if (t === 'bloq') this.emit('bloqueo', m); } });
+    this.proxy = await startProxy({ port: puertoProxy, onLog: (t, m) => {
+      if (t === 'bloq') { this.emit('bloqueo', m); this.diag('BLOQUEO', m); }
+      // Solo conexiones que movieron datos o se cortaron raro (no el ruido de cada consulta corta)
+      else if (t === 'fin' && (m.bajada > 512 * 1024 || m.seg >= 60 || !/^(cliente|servidor|completa)$/.test(m.motivo))) this.diag('CONEXION', m);
+    } });
+    this.diag('ENCENDER', { version: require('../package.json').version });
 
     await this.portapapelesOff();
 
@@ -250,8 +265,9 @@ class Motor extends EventEmitter {
       '-http-proxy', `http://127.0.0.1:${this.proxy.port}`,
       '-dns-server', DNS.join(','),
       // Fuera todo lo que no hace falta para ver TV: menos puertas hacia la PC
-      // (decodificador de video en la PC, módem, UWB, GPS, Wi-Fi/Bluetooth simulado).
-      '-feature', '-Wifi,-VirtioWifi,-HardwareDecoder,-ModemSimulator,-Uwb,-GnssGrpcV1,-NetsimWebUi,-NetsimCliUi',
+      // (decodificador de video en la PC, módem, GPS, Wi-Fi/Bluetooth simulado).
+      // UWB NO se apaga: Android lo sigue buscando 2 veces por segundo y se pone lento.
+      '-feature', '-Wifi,-VirtioWifi,-HardwareDecoder,-ModemSimulator,-GnssGrpcV1,-NetsimWebUi,-NetsimCliUi',
       '-no-metrics',
       '-network-user-mode-options', 'ipv6=off',
       '-camera-back', 'none', '-camera-front', 'none',
@@ -278,6 +294,7 @@ class Motor extends EventEmitter {
         this.teclas = new Teclas(RUTAS.adb, this.serial);
         this.teclas.abrir();
         this.audio.iniciar();
+        this.vigilarAndroid();
         this.setFase('lista');
         return;
       }
@@ -328,6 +345,26 @@ class Motor extends EventEmitter {
     await this.adb(['shell', 'settings', 'put', 'global', 'ble_scan_always_enabled', '0']);
     await this.adb(['shell', 'settings', 'put', 'global', 'wifi_scan_always_enabled', '0']);
     await this.adb(['shell', 'svc', 'bluetooth', 'disable']);
+    await this.ponerHora(true);
+  }
+
+  // Pone la hora de la PC en el Android. Si el salto es grande (arranque rápido),
+  // reinicia las apps que quedaron abiertas: con la hora cambiada en caliente
+  // algunas (Flujo) se quedan cargando sin fin.
+  async ponerHora(alEncender = false) {
+    const r = await this.adb(['shell', 'date', '+%s'], 15000);
+    const guest = parseInt(r.out.trim(), 10);
+    if (!guest) return;
+    const dif = Math.round(Date.now() / 1000) - guest;
+    if (Math.abs(dif) < 20) return;
+    await this.adb(['shell', 'cmd', 'alarm', 'set-time', String(Date.now())], 15000);
+    this.diag('HORA', { corregida_seg: dif, alEncender });
+    if (alEncender && Math.abs(dif) > 120) {
+      const p = await this.adb(['shell', 'pm', 'list', 'packages', '-3']);
+      for (const pkg of p.out.split(/\r?\n/).map(x => x.replace('package:', '').trim()).filter(x => PKG_OK.test(x))) {
+        await this.adb(['shell', 'am', 'force-stop', pkg], 15000);
+      }
+    }
   }
 
   async apagar() {
@@ -352,11 +389,39 @@ class Motor extends EventEmitter {
     if (this.consola) { this.consola.cerrarSock(); this.consola = null; }
     if (this.teclas) { this.teclas.cerrar(); this.teclas = null; }
     this.audio.detener();
+    if (this.vigia) { clearInterval(this.vigia.t); try { this.vigia.logcat.kill(); } catch {} this.vigia = null; }
     if (this.proxy) { try { this.proxy.server.close(); } catch {} this.proxy = null; }
     this.serial = null;
     fs.rm(path.join(BASE, 'ventana.json'), { force: true }, () => {});
     this.portapapelesRestaurar().catch(() => {});
     if (this.fase !== 'apagada') this.setFase('apagada');
+  }
+
+  // Diagnóstico: advertencias de Android a android.log y cada minuto el uso de
+  // CPU dentro del Android (sobre todo el decodificador de video).
+  vigilarAndroid() {
+    const f = path.join(BASE, 'android.log');
+    try { if (fs.statSync(f).size > 5 * 1024 * 1024) fs.renameSync(f, f + '.1'); } catch {}
+    const out = fs.createWriteStream(f, { flags: 'a' });
+    out.on('error', () => {});
+    out.write(`\n===== ${new Date().toLocaleString('sv-SE')} encendida =====\n`);
+    const logcat = spawn(RUTAS.adb, ['-s', this.serial, 'logcat', '-v', 'time', '-T', '1', '*:W'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let escritos = 0;
+    logcat.stdout.on('data', c => { escritos += c.length; if (escritos < 20 * 1024 * 1024) out.write(c); });
+    logcat.on('exit', () => out.end());
+    const t = setInterval(async () => {
+      if (this.fase !== 'lista') return;
+      const r = await this.adb(['shell', 'top -b -d 2 -n 2 -m 5 | tail -n 7; dumpsys window | grep -m1 mCurrentFocus'], 20000);
+      const lineas = r.out.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+      const foco = (lineas.find(x => x.startsWith('mCurrentFocus')) || '').replace(/.*\s(\S+\/\S+)\}.*/, '$1');
+      const total = (lineas.find(x => /%cpu/.test(x)) || '').replace(/\s+/g, ' ');
+      const top = lineas.filter(x => /^\d+ /.test(x)).slice(0, 4).map(x => { const c = x.split(/\s+/); return `${c[8]}% ${c.slice(11).join(' ').slice(0, 40)}`; }).join(' | ');
+      this.diag('ANDROID', `foco=${foco} | ${total} | ${top}`);
+      // Cambiar la hora con un video en curso deja a Flujo en 0 KB/s: solo se
+      // corrige cuando no hay un reproductor en pantalla.
+      if (++this.vigia.vueltas % 10 === 0 && !/play|video|vod|live/i.test(foco)) await this.ponerHora(false);
+    }, 60000);
+    this.vigia = { t, logcat, vueltas: 0 };
   }
 
   // Apagar y volver a encender (recupera el sonido si cambió la salida de audio)
