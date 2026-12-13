@@ -85,6 +85,7 @@ class Motor extends EventEmitter {
     this.wipeSiguiente = false;
     this.audio = new VigiaAudio();
     this.audio.on('cambio', c => this.emit('audio', c));
+    this.audio.on('silencio', seg => this.revisarMudo(seg).catch(() => {}));
     fs.mkdirSync(BASE, { recursive: true });
   }
 
@@ -256,6 +257,9 @@ class Motor extends EventEmitter {
 
     await this.portapapelesOff();
 
+    // Instantáneas de versiones anteriores (ya no se usan; ocupaban ~4 GB)
+    await fsp.rm(path.join(RUTAS.avdDir, 'snapshots'), { recursive: true, force: true }).catch(() => {});
+
     // TODA conexión TCP del Android la intercepta el emulador y la manda a
     // nuestro proxy (las apps no pueden saltárselo). El proxy solo deja pasar
     // internet público: tu PC (10.0.2.2 = 127.0.0.1) y tu red quedan bloqueadas.
@@ -273,7 +277,13 @@ class Motor extends EventEmitter {
       '-camera-back', 'none', '-camera-front', 'none',
       '-no-location-ui', '-no-boot-anim',
     ];
-    if (this.wipeSiguiente) args.push('-wipe-data', '-no-snapshot-load');
+    // Siempre arranque en frío, sin instantáneas ("quick boot"). La instantánea
+    // congela TODO el estado de la máquina: si el audio del emulador se trabó
+    // (su controlador de Windows ignora los errores y no se recupera), la tarjeta
+    // de sonido virtual quedaba guardada trabada y cada arranque volvía mudo.
+    // También traía la hora vieja. En frío tarda ~20 s más, pero arranca limpia.
+    args.push('-no-snapshot');
+    if (this.wipeSiguiente) args.push('-wipe-data');
     const env = { ...process.env, ANDROID_SDK_ROOT: SDK, ANDROID_AVD_HOME: AVD_HOME, ANDROID_EMULATOR_HOME: EMU_HOME };
     fs.mkdirSync(EMU_HOME, { recursive: true });
 
@@ -397,6 +407,34 @@ class Motor extends EventEmitter {
     if (this.fase !== 'apagada') this.setFase('apagada');
   }
 
+  // El emulador lleva rato entregando silencio absoluto a Windows: si Android
+  // sí está reproduciendo audio (su mezclador escribe muestras), el emulador
+  // quedó mudo y solo se recupera reiniciando la TV.
+  async revisarMudo(seg) {
+    if (this.fase !== 'lista' || !this.serial) return;
+    const leer = async () => {
+      const r = await this.adb(['shell', 'dumpsys media.audio_flinger | grep -m2 -E "Standby:|Frames written"'], 15000);
+      const activo = /Standby:\s*no/.test(r.out);
+      const m = r.out.match(/Frames written:\s*(\d+)/);
+      return { activo, frames: m ? Number(m[1]) : 0 };
+    };
+    const a = await leer();
+    await esperar(2000);
+    const b = await leer();
+    const sonando = a.activo && b.activo && b.frames > a.frames;
+    if (sonando && this.audio.silencio >= seg) {
+      this.diag('AUDIO_MUDO', { silencio_seg: this.audio.silencio, muestras: b.frames - a.frames });
+      this.audio.marcarMudo(true);
+      // Se recupera solo (máximo una vez cada 15 min, para no entrar en bucle);
+      // si vuelve a pasar antes, queda el botón "Recuperar sonido".
+      if (Date.now() - (this.ultimoAutoReinicio || 0) > 15 * 60 * 1000) {
+        this.ultimoAutoReinicio = Date.now();
+        this.diag('REINICIO_AUTO', {});
+        this.reiniciar().catch(() => {});
+      }
+    }
+  }
+
   // Diagnóstico: advertencias de Android a android.log y cada minuto el uso de
   // CPU dentro del Android (sobre todo el decodificador de video).
   vigilarAndroid() {
@@ -425,10 +463,22 @@ class Motor extends EventEmitter {
   }
 
   // Apagar y volver a encender (recupera el sonido si cambió la salida de audio)
+  // Reinicio para recuperar el sonido (en frío, como todo arranque). Vuelve a
+  // abrir la app que estaba en pantalla para no dejar al usuario en el inicio.
   async reiniciar() {
     if (this.fase !== 'lista') return false;
+    this.diag('REINICIO', { motivo: this.audio.mudo ? 'emulador mudo' : this.audio.salidaCambio ? 'cambio de salida' : 'manual' });
+    let app = null;
+    try {
+      const r = await this.adb(['shell', 'dumpsys window | grep -m1 mCurrentFocus'], 10000);
+      const m = r.out.match(/\s([\w.]+)\/[\w.$]+\}/);
+      if (m && PKG_OK.test(m[1]) && !/^com\.(google\.)?android\.(tv|launcher|systemui|settings)/.test(m[1])) app = m[1];
+    } catch {}
     await this.apagar();
     await this.encender();
+    if (app && this.fase === 'lista') {
+      await this.adb(['shell', 'monkey', '-p', app, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1'], 20000).catch(() => {});
+    }
     return true;
   }
 
