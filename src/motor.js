@@ -16,6 +16,7 @@ const { Consola } = require('./consola');
 const { Teclas } = require('./teclas');
 const { VigiaAudio } = require('./audio');
 const { listarSalidas, fijarSalida } = require('./salida');
+const { prepararArreglo, COMPROBAR } = require('./vendorfix');
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const SDK = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || path.join(LOCAL, 'Android', 'Sdk');
@@ -52,6 +53,7 @@ const RUTAS = {
   apps: path.join(BASE, 'apps.json'),
   config: path.join(BASE, 'config.json'),
   log: path.join(BASE, 'emulador.log'),
+  arreglo: path.join(BASE, 'arreglo-mapper.json'),
 };
 
 const SYS32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
@@ -288,6 +290,17 @@ class Motor extends EventEmitter {
     // de sonido virtual quedaba guardada trabada y cada arranque volvía mudo.
     // También traía la hora vieja. En frío tarda ~20 s más, pero arranca limpia.
     args.push('-no-snapshot');
+    // Fuga de descriptores del emulador de Google (ver src/vendorfix.js): sin
+    // este arreglo el video se congela a los ~20 min. Va en una capa propia
+    // (system.img.qcow2) que el emulador solo usa con -writable-system.
+    this.setFase('encendiendo', 'Preparando la TV…');
+    const arreglo = await prepararArreglo({
+      systemImg: path.join(RUTAS.imagen, 'system.img'), avdDir: RUTAS.avdDir,
+      qemuImg: path.join(path.dirname(fs.existsSync(RUTAS.emuladorPrivado) ? RUTAS.emuladorPrivado : RUTAS.emulador), 'qemu-img.exe'), estadoJson: RUTAS.arreglo,
+      log: l => this.diag(l),
+    });
+    this.arregloMapper = arreglo.estado;
+    if (arreglo.usar) args.push('-writable-system');
     if (this.wipeSiguiente) args.push('-wipe-data');
     const env = { ...process.env, ANDROID_SDK_ROOT: SDK, ANDROID_AVD_HOME: AVD_HOME, ANDROID_EMULATOR_HOME: EMU_HOME };
     fs.mkdirSync(EMU_HOME, { recursive: true });
@@ -480,12 +493,25 @@ class Motor extends EventEmitter {
       const foco = (lineas.find(x => x.startsWith('mCurrentFocus')) || '').replace(/.*\s(\S+\/\S+)\}.*/, '$1');
       const total = (lineas.find(x => /%cpu/.test(x)) || '').replace(/\s+/g, ' ');
       const top = lineas.filter(x => /^\d+ /.test(x)).slice(0, 4).map(x => { const c = x.split(/\s+/); return `${c[8]}% ${c.slice(11).join(' ').slice(0, 40)}`; }).join(' | ');
-      this.diag('ANDROID', `foco=${foco} | ${total} | ${top}`);
+      // Descriptores abiertos de la app en pantalla (tamaño de su tabla). Con la
+      // fuga del emulador subía hasta 32768 y el video se congelaba.
+      let fds = '';
+      const pkg = foco.split('/')[0];
+      if (PKG_OK.test(pkg)) {
+        const q = await this.adb(['shell', `p=$(pidof ${pkg}); [ -n "$p" ] && grep FDSize /proc/$p/status`], 10000);
+        fds = (q.out.match(/FDSize:\s*(\d+)/) || [])[1] || '';
+      }
+      this.diag('ANDROID', `foco=${foco} | fds=${fds} | ${total} | ${top}`);
       // Cambiar la hora con un video en curso deja a Flujo en 0 KB/s: solo se
       // corrige cuando no hay un reproductor en pantalla.
       if (++this.vigia.vueltas % 10 === 0 && !/play|video|vod|live/i.test(foco)) await this.ponerHora(false);
     }, 60000);
     this.vigia = { t, logcat, vueltas: 0 };
+    // ¿Android cargó el mapper corregido? (ver src/vendorfix.js)
+    this.adb(['shell', `od -An -tx1 -j ${COMPROBAR.off} -N 5 ${COMPROBAR.archivo}`], 10000).then(r => {
+      const hex = r.out.replace(/\s+/g, '');
+      this.diag('ARREGLO_MAPPER', { capa: this.arregloMapper, activo: hex === COMPROBAR.hex });
+    }).catch(() => {});
   }
 
   // Apagar y volver a encender (recupera el sonido si cambió la salida de audio)
