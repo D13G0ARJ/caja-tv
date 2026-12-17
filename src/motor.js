@@ -283,6 +283,10 @@ class Motor extends EventEmitter {
       '-network-user-mode-options', 'ipv6=off',
       '-camera-back', 'none', '-camera-front', 'none',
       '-no-location-ui', '-no-boot-anim',
+      // Si el emulador se cayó la vez anterior, al arrancar abre un diálogo
+      // (oculto tras la ventana) pidiendo enviar el reporte a Google y la TV no
+      // termina de encender. Nunca enviar reportes: ni privacidad ni bloqueo.
+      '-crash-report-mode', 'never',
     ];
     // Siempre arranque en frío, sin instantáneas ("quick boot"). La instantánea
     // congela TODO el estado de la máquina: si el audio del emulador se trabó
