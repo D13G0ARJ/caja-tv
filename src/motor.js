@@ -312,7 +312,9 @@ class Motor extends EventEmitter {
     this.setFase('encendiendo', 'Encendiendo la TV…');
     const logF = fs.openSync(RUTAS.log, 'w');
     const exe = fs.existsSync(RUTAS.emuladorPrivado) ? RUTAS.emuladorPrivado : RUTAS.emulador;
-    this.proc = spawn(exe, args, { env, windowsHide: false, stdio: ['ignore', logF, logF] });
+    // emulator.exe y qemu son programas de consola: sin windowsHide Windows les
+    // abre una ventana negra de cmd que se queda abierta junto a la TV.
+    this.proc = spawn(exe, args, { env, windowsHide: true, stdio: ['ignore', logF, logF] });
     this.proc.on('exit', () => { fs.closeSync(logF); this.alSalir(); });
 
     let negra = false;
