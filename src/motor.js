@@ -17,6 +17,7 @@ const { Teclas } = require('./teclas');
 const { VigiaAudio } = require('./audio');
 const { listarSalidas, fijarSalida } = require('./salida');
 const { prepararArreglo, COMPROBAR } = require('./vendorfix');
+const { leerPantalla } = require('./explorar');
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const SDK = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || path.join(LOCAL, 'Android', 'Sdk');
@@ -585,6 +586,58 @@ class Motor extends EventEmitter {
   async texto(s) {
     if (this.fase !== 'lista' || !this.teclas) return false;
     return this.teclas.texto(s);
+  }
+  // Explorar: lo que hay en la pantalla de la TV, para verlo y tocarlo en el teléfono
+  explorar() {
+    if (this.fase !== 'lista' || !this.serial) return Promise.resolve(null);
+    if (!this.explorando) {
+      this.explorando = leerPantalla(RUTAS.adb, this.serial)
+        .then(r => { this.pantallaTV = r; return r; })
+        .finally(() => { this.explorando = null; });
+    }
+    return this.explorando;
+  }
+  async tocar(x, y) {
+    if (this.fase !== 'lista' || !this.teclas) return false;
+    const { W, H } = this.pantallaTV || { W: 1920, H: 1080 };
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= W || y >= H) return false;
+    return this.teclas.toque(x, y);
+  }
+  // Toca y devuelve la pantalla resultante. En las apps de TV el primer toque
+  // puede solo seleccionar (Android no pulsa si el toque dio el foco): si pasó
+  // eso, se termina de pulsar con OK.
+  async abrir(x, y) {
+    if (this.explorando) await this.explorando.catch(() => {});
+    const en = r => r && r.bloques && r.bloques.find(b => b.x === x && b.y === y);
+    const antes = en(this.pantallaTV);
+    if (!await this.tocar(x, y)) return null;
+    await esperar(1000);
+    let r = await this.explorar();
+    const ahora = en(r);
+    if (antes && !antes.foco && ahora && ahora.foco && ahora.s === antes.s) {
+      await this.tecla(23);
+      await esperar(1500);
+      r = await this.explorar();
+    }
+    return r;
+  }
+  // Escribe en un campo de la TV: lo toca, borra lo que tenía, escribe y da Intro
+  async escribirEn(x, y, s) {
+    if (!await this.tocar(x, y)) return false;
+    await esperar(700);
+    this.teclas.borrar();
+    await esperar(500);
+    if (!await this.texto(s)) return false;
+    return this.tecla(66);
+  }
+  async desplazar(abajo) {
+    if (this.fase !== 'lista' || !this.teclas) return false;
+    const { W, H, lista } = this.pantallaTV || { W: 1920, H: 1080 };
+    const [x1, y1, x2, y2] = lista || [0, 0, W, H];
+    // Media lista por vez (ninguna fila se salta) y por la orilla: en el centro
+    // puede haber un carrusel que se queda con el gesto.
+    const alto = y2 - y1, a = y1 + alto * 0.76, b = y1 + alto * 0.24;
+    return this.teclas.deslizar(x1 + (x2 - x1) * 0.03, abajo ? a : b, abajo ? b : a, 900);
   }
 
   // ---------- APKs ----------

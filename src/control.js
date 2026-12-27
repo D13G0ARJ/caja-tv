@@ -81,9 +81,22 @@ function iniciarControl({ motor, puerto = 8797, token }) {
         const ok = await motor.texto(String(d.s || '').slice(0, 200));
         return json(res, 200, { ok, tv: motor.fase === 'lista' });
       }
+      // ---- pestaña Explorar ----
       const tv = motor.fase === 'lista';
+      if (u.pathname === '/api/explore') {
+        const p = await motor.explorar().catch(() => null);
+        return json(res, 200, { ok: !!p, tv, ...(p || {}) });
+      }
+      if (u.pathname === '/api/tap') {
+        const p = await motor.abrir(Number(d.x), Number(d.y)).catch(() => null);
+        return json(res, 200, { ok: !!p, tv, ...(p || {}) });
+      }
+      if (u.pathname === '/api/type') {
+        return json(res, 200, { ok: await motor.escribirEn(Number(d.x), Number(d.y), String(d.s || '').slice(0, 200)), tv });
+      }
       if (u.pathname === '/api/displays') return json(res, 200, { ok: true, tv, ...(await motor.monitores()) });
       if (u.pathname === '/api/display') return json(res, 200, { ok: await motor.elegirMonitor(String(d.id || '')), tv });
+      if (u.pathname === '/api/scroll') return json(res, 200, { ok: await motor.desplazar(d.dir !== 'up'), tv });
       json(res, 404, {});
     });
   });

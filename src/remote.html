@@ -43,11 +43,37 @@
   .dpad .ok:active { background:var(--acc); color:#06120d; }
   .dpad svg { width:30px; height:30px; }
   #kbd { width:100%; max-width:380px; display:flex; gap:8px; }
-  #kbd input { flex:1; height:48px; border-radius:14px; border:1px solid #ffffff14; background:var(--pad); color:var(--txt); padding:0 14px; font-size:16px; user-select:text; -webkit-user-select:text; }
+  #kbd input, .grupo input { flex:1; height:48px; border-radius:14px; border:1px solid #ffffff14; background:var(--pad); color:var(--txt); padding:0 14px; font-size:16px; user-select:text; -webkit-user-select:text; }
   #kbd button { width:72px; height:48px; border-radius:14px; background:var(--acc); color:#06120d; font-weight:600; }
   button.aviso { display:block; width:100%; max-width:380px; margin:10px auto 0; padding:14px 16px; border:0; border-radius:14px; background:#3a2a12; color:#ffd28a; font:inherit; font-size:14px; line-height:1.35; text-align:center; cursor:pointer; }
   button.aviso[hidden] { display:none; }
   button.aviso b { color:#fff; }
+  .vista { width:100%; display:flex; flex-direction:column; align-items:center; gap:18px; }
+  .vista[hidden] { display:none; }
+  #tabs { width:100%; max-width:380px; display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; border-radius:14px; background:var(--pad); }
+  #tabs button { height:40px; border-radius:11px; background:transparent; color:var(--dim); font-weight:600; }
+  #tabs button[aria-selected=true] { background:var(--key2); color:var(--txt); }
+  #vExplorar { max-width:760px; gap:14px; padding-bottom:84px; }
+  #lista { width:100%; display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:14px 10px; transition:opacity .15s; }
+  #lista.cargando { opacity:.45; pointer-events:none; }
+  #lista > * { grid-column:1/-1; margin:0; }
+  #lista h2 { font-size:18px; line-height:1.25; margin-top:6px; overflow-wrap:anywhere; }
+  #lista p { font-size:14px; line-height:1.5; color:#c3c8d6; overflow-wrap:anywhere; }
+  #lista .carta { grid-column:auto; height:auto; padding:0; gap:7px; background:none; border-radius:12px; justify-content:flex-start; font-size:13px; line-height:1.3; text-align:center; }
+  #lista .carta.ancha { grid-column:1/-1; }
+  #lista .carta img { width:100%; display:block; border-radius:12px; background:var(--pad); }
+  #lista .carta span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .grupo { display:flex; flex-wrap:wrap; gap:8px; }
+  .grupo input { flex:1 1 100%; }
+  .grupo button { height:auto; min-height:46px; min-width:52px; max-width:100%; padding:8px 16px; border-radius:13px; }
+  .grupo button.actual { box-shadow:inset 0 0 0 2px var(--acc); }
+  .grupo button.ver { flex:1 1 100%; min-height:54px; background:var(--acc); color:#06120d; font-weight:700; font-size:16px; }
+  #lista img.poster { width:44%; max-width:200px; border-radius:12px; justify-self:center; }
+  #lista img.tv { width:100%; border-radius:12px; display:block; }
+  #barra { position:fixed; left:0; right:0; bottom:0; padding:10px 16px max(12px,env(safe-area-inset-bottom)); background:var(--bg); box-shadow:0 -1px 0 #ffffff14; display:flex; justify-content:center; }
+  #barra .row { gap:8px; }
+  #barra button { height:52px; }
+  #barra svg { width:20px; height:20px; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   #err { display:none; max-width:380px; text-align:center; color:var(--warn); font-size:13px; }
 </style>
@@ -55,6 +81,12 @@
 <body>
   <header><b>Caja TV</b><span id="st"><i></i><span id="stt">conectando…</span></span></header>
 
+  <div id="tabs" role="tablist">
+    <button role="tab" id="tControl" aria-controls="vControl" aria-selected="true">Control</button>
+    <button role="tab" id="tExplorar" aria-controls="vExplorar" aria-selected="false">Explorar</button>
+  </div>
+
+  <div id="vControl" class="vista" role="tabpanel" aria-labelledby="tControl">
   <div class="row r5">
     <button id="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Pantalla</small></button>
     <button id="mon" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg><small>Monitor</small></button>
@@ -89,6 +121,17 @@
     <input id="txt" placeholder="Escribir en la TV (buscar…)" enterkeyhint="send">
     <button type="submit">Enviar</button>
   </form>
+  </div>
+
+  <div id="vExplorar" class="vista" role="tabpanel" aria-labelledby="tExplorar" hidden>
+    <div id="lista" aria-live="polite"></div>
+    <div id="barra"><div class="row r4">
+      <button id="xAtras"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><small>Atrás</small></button>
+      <button id="xSubir"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><small>Subir</small></button>
+      <button id="xMas"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><small>Ver más</small></button>
+      <button id="xLeer"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2 6"/><path d="M20 5v6h-6"/></svg><small>Actualizar</small></button>
+    </div></div>
+  </div>
   <dialog id="dMon" aria-labelledby="mTit">
     <h2 id="mTit">¿En qué monitor va la TV?</h2>
     <p id="mTxt"></p>
@@ -149,12 +192,93 @@
     send('/api/reiniciar', {});
   });
 
-  const $ = id => document.getElementById(id);
+  // ---------- Explorar: lo que hay en la TV, con carátulas ----------
+  // Los textos vienen de la app de la TV: siempre con textContent, nunca como HTML
+  const $ = id => document.getElementById(id), lista = $('lista');
+  let vuelta = 0;
+  const pausa = ms => new Promise(r => setTimeout(r, ms));
   const nodo = (tag, clase, texto) => { const n = document.createElement(tag); if (clase) n.className = clase; if (texto) n.textContent = texto; return n; };
   async function pedir(path, body) {
     const r = await fetch(path + '?t=' + encodeURIComponent(token), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {}) });
     if (r.status === 401) throw new Error('codigo');
     return r.json();
+  }
+  // Hace algo en la TV y vuelve a leer la pantalla (dos veces: las carátulas tardan en cargar)
+  async function hacer(path, body, espera) {
+    if (navigator.vibrate) navigator.vibrate(12);
+    const v = ++vuelta;
+    lista.classList.add('cargando');
+    try {
+      const r = path ? await pedir(path, body) : null;
+      if (v !== vuelta) return;
+      if (r && r.bloques) { pintar(r); scrollTo(0, 0); }
+      else { if (path) await pausa(espera || 1200); if (v !== vuelta || !await leer(v)) return; }
+      if (path) { await pausa(1200); if (v === vuelta) await leer(v, true); }
+    } catch (e) {
+      if (v === vuelta) mensaje(e.message === 'codigo' ? 'Vuelve a escanear el QR desde la app de la PC.' : 'No hay conexión con la PC. Revisa que Caja TV esté abierta.');
+    }
+  }
+  function mensaje(t) { lista.classList.remove('cargando'); lista.replaceChildren(nodo('p', '', t)); }
+  async function leer(v, callado) {
+    const p = await pedir('/api/explore');
+    if (v !== vuelta) return false;
+    if (!p.ok) { mensaje(p.tv ? 'No pude leer la pantalla. Toca Actualizar.' : 'La TV está apagada. Enciéndela desde Caja TV en la PC.'); return false; }
+    pintar(p);
+    if (!callado) scrollTo(0, 0);
+    return true;
+  }
+  const tocar = b => hacer('/api/tap', { x: b.x, y: b.y });
+  function pintar(p) {
+    const out = [];
+    let grupo = null;
+    for (const b of p.bloques) {
+      if (b.tipo !== 'boton') grupo = null;
+      if (b.tipo === 'titulo') out.push(nodo('h2', '', b.s));
+      else if (b.tipo === 'texto') {
+        // "Protagonist: …" → "Actores: …"; las etiquetas vacías no se muestran
+        const s = b.s.replace(/^(Type|Protagonist|Summary):/, (_, e) => ({ Type:'Género', Protagonist:'Actores', Summary:'Resumen' }[e] + ':'));
+        if (!/^[^:]{2,20}:$/.test(s)) out.push(nodo('p', '', s));
+      }
+      else if (b.tipo === 'imagen') { if (b.img) { const im = nodo('img', 'poster'); im.src = b.img; im.alt = ''; out.push(im); } }
+      else if (b.tipo === 'campo') {
+        const f = nodo('form', 'grupo'), i = nodo('input'), e = nodo('button', 'ver', 'Buscar');
+        i.placeholder = b.s || 'Escribe aquí'; i.setAttribute('aria-label', 'Texto para la TV');
+        f.append(i, e);
+        f.addEventListener('submit', ev => { ev.preventDefault(); if (i.value) hacer('/api/type', { x: b.x, y: b.y, s: i.value }, 2500); });
+        out.push(f);
+      } else if (b.tipo === 'tarjeta') {
+        const mas = /^more$/i.test(b.s);
+        const c = nodo('button', 'carta' + (b.ancha ? ' ancha' : ''));
+        if (b.img) { const im = nodo('img'); im.src = b.img; im.alt = ''; c.append(im); }
+        c.append(nodo('span', '', mas ? 'Ver todo ›' : b.s));
+        if (!b.s) c.setAttribute('aria-label', 'Abrir');
+        c.addEventListener('click', () => tocar(b));
+        out.push(c);
+      } else {
+        if (!grupo) { grupo = nodo('div', 'grupo'); out.push(grupo); }
+        const ver = /^play$/i.test(b.s);
+        const c = nodo('button', ver ? 'ver' : b.actual ? 'actual' : '', ver ? '▶ Ver' : /^favorite$/i.test(b.s) ? '♥ Favorito' : b.s);
+        c.addEventListener('click', () => tocar(b));
+        grupo.append(c);
+      }
+    }
+    if (p.vista) {
+      const im = nodo('img', 'tv'); im.src = p.vista; im.alt = 'Pantalla de la TV. Toca donde quieras pulsar.';
+      im.addEventListener('click', e => {
+        const q = im.getBoundingClientRect();
+        tocar({ x: Math.floor((e.clientX - q.left) / q.width * p.W), y: Math.floor((e.clientY - q.top) / q.height * p.H) });
+      });
+      out.unshift(im);
+      if (!p.bloques.length) {
+        const g = nodo('div', 'grupo');
+        for (const [k, t] of [['rew', '« Atrasar'], ['play', 'Play / Pausa'], ['ff', 'Adelantar »']]) {
+          const c = nodo('button', '', t); c.style.flex = '1'; c.addEventListener('click', () => key(k)); g.append(c);
+        }
+        out.push(g, nodo('p', '', 'Toca la imagen para pulsar en ese punto de la TV.'));
+      }
+    }
+    lista.classList.remove('cargando');
+    lista.replaceChildren(...out);
   }
   // ---------- Monitor: mapa de los monitores de la PC ----------
   const TXT_MON = 'Toca uno. Se recuerda para las próximas veces que enciendas la TV.';
@@ -186,6 +310,19 @@
   }
   $('mon').addEventListener('click', () => { $('mTxt').textContent = 'Buscando monitores…'; $('dMon').showModal(); monitores(); });
   $('mClose').addEventListener('click', () => $('dMon').close());
+
+  function pestana(explorar) {
+    $('vControl').hidden = explorar; $('vExplorar').hidden = !explorar;
+    $('tControl').setAttribute('aria-selected', !explorar); $('tExplorar').setAttribute('aria-selected', explorar);
+    vuelta++;
+    if (explorar) { if (!lista.childElementCount) mensaje('Leyendo la pantalla de la TV…'); hacer(); }
+  }
+  $('tControl').addEventListener('click', () => pestana(false));
+  $('tExplorar').addEventListener('click', () => pestana(true));
+  $('xAtras').addEventListener('click', () => hacer('/api/key', { k: 'back' }, 1200));
+  $('xSubir').addEventListener('click', () => hacer('/api/scroll', { dir: 'up' }, 1500));
+  $('xMas').addEventListener('click', () => hacer('/api/scroll', { dir: 'down' }, 1500));
+  $('xLeer').addEventListener('click', () => hacer());
 
   ping(); setInterval(ping, 5000);
 </script>

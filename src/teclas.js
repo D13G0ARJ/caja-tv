@@ -33,6 +33,9 @@ class Teclas {
     return true;
   }
   tecla(codigo) { return this.enviar(`input keyevent ${Number(codigo)}`); }
+  toque(x, y) { return this.enviar(`input tap ${Math.round(Number(x))} ${Math.round(Number(y))}`); }
+  deslizar(x, y1, y2, ms = 400) { return this.enviar(`input swipe ${[x, y1, x, y2, ms].map(v => Math.round(Number(v))).join(' ')}`); }
+  borrar(n = 50) { return this.enviar('input keyevent 123' + ' 67'.repeat(n)); } // fin + retroceso
   texto(s) {
     // "input text" solo acepta ASCII: á → a, ñ → n (los buscadores lo entienden)
     const limpio = String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '').replace(/'/g, '').replace(/ /g, '%s');
