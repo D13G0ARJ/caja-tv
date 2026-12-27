@@ -55,7 +55,11 @@ function iniciarControl({ motor, puerto = 8797, token }) {
     if (!u.pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }
     if (!igual(u.searchParams.get('t'))) return json(res, 401, { error: 'codigo' });
 
-    if (u.pathname === '/api/ping') return json(res, 200, { tv: motor.fase === 'lista', audio: !!(motor.audio && motor.audio.cambio) });
+    if (u.pathname === '/api/ping') return json(res, 200, {
+      tv: motor.fase === 'lista', phase: motor.fase, audio: !!(motor.audio && motor.audio.cambio),
+      sleep: motor.dormirA ? Math.max(0, Math.round((motor.dormirA - Date.now()) / 1000)) : 0,
+      error: motor.fase === 'apagada' ? motor.errorEncender || '' : '',
+    });
 
     if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
     let body = '';
@@ -82,6 +86,20 @@ function iniciarControl({ motor, puerto = 8797, token }) {
         return json(res, 200, { ok, tv: motor.fase === 'lista' });
       }
       const tv = motor.fase === 'lista';
+      if (u.pathname === '/api/power') {
+        if (d.on !== true) { motor.apagar().catch(() => {}); return json(res, 200, { ok: true }); }
+        if (motor.fase !== 'apagada') return json(res, 200, { ok: true });
+        // La misma precaución que en la PC, donde encender sin blindaje pide confirmar
+        const b = await motor.estadoBlindaje().catch(() => null);
+        if (!b || !b.activo) return json(res, 200, { ok: false, error: 'El blindaje UDP no está activo. Actívalo en Caja TV o enciende la TV desde la PC.' });
+        motor.encenderCompleto().catch(() => {}); // tarda: el teléfono sigue el avance con /api/ping
+        return json(res, 200, { ok: true });
+      }
+      if (u.pathname === '/api/sleep') {
+        const min = Number(d.min);
+        if (!Number.isFinite(min) || min < 0 || min > 600) return json(res, 400, { error: 'minutos' });
+        return json(res, 200, { ok: !!motor.dormir(min) || min === 0, tv });
+      }
       if (u.pathname === '/api/displays') return json(res, 200, { ok: true, tv, ...(await motor.monitores()) });
       if (u.pathname === '/api/display') return json(res, 200, { ok: await motor.elegirMonitor(String(d.id || '')), tv });
       json(res, 404, {});

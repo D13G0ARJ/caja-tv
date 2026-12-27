@@ -23,6 +23,9 @@ Nació para una tarea concreta: instalar un `.apk` del que no te fías del todo 
 - **Instalar APK arrastrando.** Antes de instalarlo dentro de la caja muestra el nombre, el paquete y la huella SHA-256.
 - **Control desde el teléfono por Wi-Fi.** Flechas, OK, Atrás, Inicio, Menú, volumen, play/pausa, canal +/− y un cuadro para escribir usuarios y búsquedas. Se vincula con un QR que lleva un código secreto.
 - **Pantalla completa** con un botón, con `F11` o desde el teléfono.
+- **Un clic y a ver.** Elige qué app se abre al encender la TV y si va en pantalla completa.
+- **Encender, apagar y dormir desde el teléfono.** Con Caja TV abierta en la PC, enciende la TV desde el sofá o deja que se apague sola en 30, 60 o 90 minutos.
+- **Elige el monitor.** Un mapa de tus monitores en el teléfono: toca uno y la TV se coloca ahí, y lo recuerda.
 - **Arranque rápido.** Tras el primer arranque enciende en unos 10 segundos gracias a los snapshots del emulador. Si alguna vez un snapshot sale en negro, Caja TV lo repara y arranca en frío sola.
 - **Prueba de aislamiento integrada.** Desde *dentro* del Android intenta llegar a tu PC y a tu red por TCP y UDP, mientras unos receptores en la PC registran cualquier cosa que llegue. Muestra el resultado tal cual es.
 - **Restablecer de fábrica.** Un clic y la caja vuelve a un Android limpio.

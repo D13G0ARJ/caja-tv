@@ -23,6 +23,9 @@ It was built for one job: installing an `.apk` you don't fully trust and watchin
 - **Drag & drop APK install.** Shows the app name, package and SHA-256 before installing it inside the box.
 - **Phone remote over Wi-Fi.** D-pad, OK, Back, Home, Menu, volume, play/pause, channel up/down and a text box for typing logins and searches. It pairs with a QR code that carries a secret token.
 - **Fullscreen** with a button, with `F11` or from the phone.
+- **One click to watch.** Choose which app opens when the TV turns on, and whether it goes fullscreen.
+- **Power and sleep timer from the phone.** With Caja TV open on the PC, turn the TV on from the couch or have it turn itself off in 30, 60 or 90 minutes.
+- **Pick the monitor.** The phone shows a map of your monitors: tap one and the TV moves there, and it is remembered.
 - **Fast start.** About 10 seconds after the first boot, thanks to emulator snapshots. If a snapshot ever comes back as a black screen, Caja TV repairs it and cold-boots on its own.
 - **Built-in isolation test.** From *inside* Android it tries to reach your PC and your LAN over TCP and UDP, while listeners on the PC record anything that gets through. The results are shown honestly.
 - **Factory reset.** One click wipes the box back to a clean Android.

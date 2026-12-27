@@ -86,6 +86,7 @@ class Motor extends EventEmitter {
     this.fase = 'apagada'; // apagada | encendiendo | lista | apagando
     this.clipPrevio = null;
     this.wipeSiguiente = false;
+    this.dormirA = 0; // hora (ms) a la que se apaga sola; 0 = sin temporizador
     this.audio = new VigiaAudio();
     this.audio.on('cambio', c => this.emit('audio', c));
     this.audio.on('silencio', seg => this.revisarMudo(seg).catch(() => {}));
@@ -119,6 +120,7 @@ class Motor extends EventEmitter {
       apps: leerJson(RUTAS.apps, []),
       proxy: this.proxy ? this.proxy.stats : null,
       audioCambio: this.audio.cambio,
+      dormirA: this.dormirA,
     };
   }
 
@@ -344,6 +346,48 @@ class Motor extends EventEmitter {
     return this.encender(true);
   }
 
+  // ---------- encendido de un clic: abre la app elegida y agranda la ventana ----------
+  alEncender() {
+    const c = leerJson(RUTAS.config, {}).alEncender || {};
+    return { app: PKG_OK.test(c.app || '') ? c.app : '', completa: c.completa === true };
+  }
+  elegirAlEncender({ app, completa } = {}) {
+    if (app) validarPkg(app);
+    if (app && !leerJson(RUTAS.apps, []).some(a => a.pkg === app)) throw new Error('Esa app ya no está instalada.');
+    guardarJson(RUTAS.config, { ...leerJson(RUTAS.config, {}), alEncender: { app: app || '', completa: completa === true } });
+    return this.alEncender();
+  }
+  // Encender como lo pide el usuario (PC o teléfono). La TV ya queda usable
+  // aunque falle abrir la app: eso solo se avisa.
+  async encenderCompleto() {
+    if (this.fase !== 'apagada') return {};
+    this.errorEncender = '';
+    try { await this.encender(); } catch (err) { this.errorEncender = err.message; throw err; }
+    const { app, completa } = this.alEncender();
+    let aviso = '';
+    if (completa && this.fase === 'lista' && await this.pantallaCompleta('completa') !== 'completa') aviso = 'No pude poner la pantalla completa.';
+    if (app && this.fase === 'lista') await this.abrirApp(app).catch(() => { aviso = 'La TV encendió, pero no pude abrir la app elegida.'; });
+    return { aviso };
+  }
+
+  // ---------- temporizador para dormir ----------
+  dormir(min) {
+    clearInterval(this.relojDormir);
+    this.dormirA = 0;
+    if (min > 0 && this.fase === 'lista') {
+      this.dormirA = Date.now() + Math.min(min, 600) * 60000;
+      // Se mira la hora real: si la PC se suspende, no se alarga el plazo
+      this.relojDormir = setInterval(() => {
+        if (this.fase !== 'lista' || Date.now() < this.dormirA) return;
+        this.diag('DORMIR', 'apagado por el temporizador');
+        this.dormir(0);
+        this.apagar().catch(() => {});
+      }, 5000);
+    }
+    this.emit('dormir', this.dormirA);
+    return this.dormirA;
+  }
+
   async pantallaNegra() {
     for (let i = 0; i < 4; i++) {
       await esperar(2500);
@@ -424,6 +468,7 @@ class Motor extends EventEmitter {
     if (this.consola) { this.consola.cerrarSock(); this.consola = null; }
     if (this.teclas) { this.teclas.cerrar(); this.teclas = null; }
     this.audio.detener();
+    if (this.dormirA) this.dormir(0);
     if (this.vigia) { clearInterval(this.vigia.t); try { this.vigia.logcat.kill(); } catch {} this.vigia = null; }
     if (this.proxy) { try { this.proxy.server.close(); } catch {} this.proxy = null; }
     this.serial = null;
@@ -533,8 +578,10 @@ class Motor extends EventEmitter {
       const m = r.out.match(/\s([\w.]+)\/[\w.$]+\}/);
       if (m && PKG_OK.test(m[1]) && !/^com\.(google\.)?android\.(tv|launcher|systemui|settings)/.test(m[1])) app = m[1];
     } catch {}
+    const faltan = this.dormirA ? (this.dormirA - Date.now()) / 60000 : 0;
     await this.apagar();
     await this.encender();
+    if (faltan) this.dormir(Math.max(faltan - 2, 0.1)); // el reinicio no cancela el temporizador
     if (app && this.fase === 'lista') {
       await this.adb(['shell', 'monkey', '-p', app, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1'], 20000).catch(() => {});
     }

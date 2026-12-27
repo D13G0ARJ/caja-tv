@@ -48,12 +48,30 @@
   button.aviso { display:block; width:100%; max-width:380px; margin:10px auto 0; padding:14px 16px; border:0; border-radius:14px; background:#3a2a12; color:#ffd28a; font:inherit; font-size:14px; line-height:1.35; text-align:center; cursor:pointer; }
   button.aviso[hidden] { display:none; }
   button.aviso b { color:#fff; }
+  .r2 { grid-template-columns:1fr 1fr; }
+  [hidden] { display:none !important; }
+  #apagada { width:100%; max-width:380px; padding:18px; border-radius:18px; background:var(--pad); }
+  #apagada p { margin:0 0 14px; font-size:14px; line-height:1.45; }
+  button.pri { width:100%; background:var(--acc); color:#06120d; font-weight:700; font-size:16px; }
+  button.pri:disabled { background:var(--key2); color:var(--txt); }
+  .fila { flex-direction:row; gap:9px; height:50px; }
+  .fila svg { width:20px; height:20px; }
+  .fila.on { box-shadow:inset 0 0 0 2px var(--acc); }
+  dialog .opc { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:8px; }
+  dialog .opc + button, dialog button + button { margin-top:8px; }
+  dialog > button { width:100%; }
+  dialog .opc button { margin:0; font-size:16px; font-weight:600; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   #err { display:none; max-width:380px; text-align:center; color:var(--warn); font-size:13px; }
 </style>
 </head>
 <body>
   <header><b>Caja TV</b><span id="st"><i></i><span id="stt">conectando…</span></span></header>
+
+  <div id="apagada" hidden>
+    <p id="apTxt">La TV está apagada.</p>
+    <button id="prender" class="pri">Encender la TV</button>
+  </div>
 
   <div class="row r5">
     <button id="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Pantalla</small></button>
@@ -89,6 +107,23 @@
     <input id="txt" placeholder="Escribir en la TV (buscar…)" enterkeyhint="send">
     <button type="submit">Enviar</button>
   </form>
+  <div class="row r2" id="energia" hidden>
+    <button class="fila" id="bDormir"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 119.5 4a7 7 0 0010.5 10.5z"/></svg><span id="dTxt">Dormir</span></button>
+    <button class="fila" id="bApagar"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1011.4 0"/></svg><span>Apagar TV</span></button>
+  </div>
+  <dialog id="dDormir" aria-labelledby="dTit">
+    <h2 id="dTit">Apagar la TV sola</h2>
+    <p>¿Dentro de cuántos minutos?</p>
+    <div class="opc"><button data-min="30">30</button><button data-min="60">60</button><button data-min="90">90</button></div>
+    <button id="dQuitar" data-min="0" hidden>Quitar el temporizador</button>
+    <button data-cerrar>Cerrar</button>
+  </dialog>
+  <dialog id="dApagar" aria-labelledby="aTit">
+    <h2 id="aTit">¿Apagar la TV?</h2>
+    <p>Se cierra lo que estés viendo.</p>
+    <button id="aSi" class="pri">Apagar</button>
+    <button data-cerrar>Cancelar</button>
+  </dialog>
   <dialog id="dMon" aria-labelledby="mTit">
     <h2 id="mTit">¿En qué monitor va la TV?</h2>
     <p id="mTxt"></p>
@@ -138,7 +173,7 @@
     try {
       const r = await fetch('/api/ping?t=' + encodeURIComponent(token));
       if (r.status === 401) return setOn(false, 'código inválido');
-      const j = await r.json(); setOn(true, j.tv ? 'conectado' : 'TV apagada');
+      const j = await r.json(); setOn(true, j.tv ? 'conectado' : 'TV apagada'); energia(j);
       document.getElementById('sonido').hidden = !j.audio;
     } catch { setOn(false); }
   }
@@ -186,6 +221,32 @@
   }
   $('mon').addEventListener('click', () => { $('mTxt').textContent = 'Buscando monitores…'; $('dMon').showModal(); monitores(); });
   $('mClose').addEventListener('click', () => $('dMon').close());
+
+  // ---------- encender, apagar y dormir ----------
+  let faltaDormir = 0;
+  function energia(j) {
+    const f = j.phase, on = j.tv;
+    $('apagada').hidden = on; $('energia').hidden = !on;
+    $('prender').disabled = f !== 'apagada';
+    $('prender').textContent = f === 'encendiendo' ? 'Encendiendo…' : f === 'apagando' ? 'Apagando…' : 'Encender la TV';
+    $('apTxt').textContent = j.error || (f === 'encendiendo' ? 'Tarda cerca de un minuto.' : f === 'apagando' ? 'Un momento…' : 'La TV está apagada.');
+    faltaDormir = j.sleep || 0;
+    $('dTxt').textContent = faltaDormir ? 'Apaga en ' + Math.max(1, Math.ceil(faltaDormir / 60)) + ' min' : 'Dormir';
+    $('bDormir').classList.toggle('on', !!faltaDormir);
+    $('dQuitar').hidden = !faltaDormir;
+  }
+  $('prender').addEventListener('click', async () => {
+    $('prender').disabled = true; $('prender').textContent = 'Encendiendo…';
+    let r = {}; try { r = await pedir('/api/power', { on: true }); } catch { r.error = 'No hay conexión con la PC.'; }
+    if (r.error) { $('prender').disabled = false; $('prender').textContent = 'Encender la TV'; $('apTxt').textContent = r.error; } else ping();
+  });
+  $('bApagar').addEventListener('click', () => $('dApagar').showModal());
+  $('aSi').addEventListener('click', async () => { $('dApagar').close(); try { await pedir('/api/power', { on: false }); } catch {} ping(); });
+  $('bDormir').addEventListener('click', () => $('dDormir').showModal());
+  document.querySelectorAll('[data-min]').forEach(b => b.addEventListener('click', async () => {
+    $('dDormir').close(); try { await pedir('/api/sleep', { min: Number(b.dataset.min) }); } catch {} ping();
+  }));
+  document.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
   ping(); setInterval(ping, 5000);
 </script>

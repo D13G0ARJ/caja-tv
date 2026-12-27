@@ -50,6 +50,7 @@ motor.on('fase', f => {
   else if (f.fase === 'apagada' || f.fase === 'apagando') globalShortcut.unregister('F11');
 });
 motor.on('pantalla', e => enviar('pantalla', e));
+motor.on('dormir', t => enviar('dormir', t));
 motor.on('audio', c => enviar('audio', c));
 motor.on('bloqueo', m => enviar('bloqueo', m));
 
@@ -86,7 +87,10 @@ manejar('preparar', async () => {
   motor.crearAvd();
   return motor.estado();
 });
-manejar('encender', () => motor.encender());
+manejar('encender', () => motor.encenderCompleto());
+manejar('alEncender', () => motor.alEncender());
+manejar('elegirAlEncender', c => motor.elegirAlEncender(c));
+manejar('dormir', min => motor.dormir(Number(min) || 0));
 manejar('apagar', () => motor.apagar());
 manejar('elegirApk', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Elige el APK', filters: [{ name: 'APK de Android', extensions: ['apk'] }], properties: ['openFile'] });

@@ -35,7 +35,7 @@ app.whenReady().then(async () => {
   app.commandLine.appendSwitch('force-device-scale-factor', '1');
   await captura('app.png', { url: path.join(RAIZ, 'renderer', 'index.html'), w: 1000, h: 740, escena: 'lista' });
   await captura('preparar.png', { url: path.join(RAIZ, 'renderer', 'index.html'), w: 1000, h: 740, escena: 'setup' });
-  await captura('control.png', { url: path.join(RAIZ, 'src', 'remote.html'), w: 400, h: 820, preload: false, extra: { t: 'ejemplo' }, js: "window.fetch = () => Promise.resolve({ status: 200, json: async () => ({ tv: true }) }); ping();" });
+  await captura('control.png', { url: path.join(RAIZ, 'src', 'remote.html'), w: 400, h: 820, preload: false, extra: { t: 'ejemplo' }, js: "window.fetch = () => Promise.resolve({ status: 200, json: async () => ({ tv: true, phase: 'lista' }) }); ping();" });
   await captura('banner.png', { url: path.join(__dirname, 'banner.html'), w: 1280, h: 640, preload: false });
   app.quit();
 });
