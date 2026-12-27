@@ -311,6 +311,7 @@ class Motor extends EventEmitter {
     const env = { ...process.env, ANDROID_SDK_ROOT: SDK, ANDROID_AVD_HOME: AVD_HOME, ANDROID_EMULATOR_HOME: EMU_HOME };
     fs.mkdirSync(EMU_HOME, { recursive: true });
 
+    await this.posicionInicial().catch(() => {});
     this.setFase('encendiendo', 'Encendiendo la TV…');
     const logF = fs.openSync(RUTAS.log, 'w');
     const exe = fs.existsSync(RUTAS.emuladorPrivado) ? RUTAS.emuladorPrivado : RUTAS.emulador;
@@ -613,6 +614,19 @@ class Motor extends EventEmitter {
     if (!lista.some(m => m.id === id)) return false;
     guardarJson(RUTAS.config, { ...leerJson(RUTAS.config, {}), monitorTV: id });
     return (await this.ventana('mover', ['-Monitor', id])) !== 'sin-monitor';
+  }
+  // La ventana nace ya en su monitor: el emulador lee su posición de este archivo
+  async posicionInicial() {
+    const id = leerJson(RUTAS.config, {}).monitorTV;
+    if (!id) return;
+    const m = (await this.monitores()).lista.find(x => x.id === id); // si no está conectado, a la principal
+    const f = path.join(RUTAS.avdDir, 'emulator-user.ini');
+    let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch {}
+    for (const [k, v] of [['window.x', m ? m.x + 120 : 100], ['window.y', m ? m.y + 120 : 100]]) {
+      const re = new RegExp('^' + k.replace('.', '\\.') + '\\s*=.*$', 'm');
+      s = re.test(s) ? s.replace(re, `${k} = ${v}`) : `${k} = ${v}\n` + s;
+    }
+    fs.writeFileSync(f, s);
   }
   colocarEnMonitor(esperar = 0) {
     const id = leerJson(RUTAS.config, {}).monitorTV;
