@@ -81,6 +81,9 @@ function iniciarControl({ motor, puerto = 8797, token }) {
         const ok = await motor.texto(String(d.s || '').slice(0, 200));
         return json(res, 200, { ok, tv: motor.fase === 'lista' });
       }
+      const tv = motor.fase === 'lista';
+      if (u.pathname === '/api/displays') return json(res, 200, { ok: true, tv, ...(await motor.monitores()) });
+      if (u.pathname === '/api/display') return json(res, 200, { ok: await motor.elegirMonitor(String(d.id || '')), tv });
       json(res, 404, {});
     });
   });

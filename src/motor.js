@@ -316,6 +316,7 @@ class Motor extends EventEmitter {
     // abre una ventana negra de cmd que se queda abierta junto a la TV.
     this.proc = spawn(exe, args, { env, windowsHide: true, stdio: ['ignore', logF, logF] });
     this.proc.on('exit', () => { fs.closeSync(logF); this.alSalir(); });
+    this.colocarEnMonitor(40);
 
     let negra = false;
     try {
@@ -543,12 +544,33 @@ class Motor extends EventEmitter {
   // ---------- pantalla completa (ventana de la TV sin bordes, a todo el monitor) ----------
   async pantallaCompleta(modo = 'alternar') {
     if (this.fase !== 'lista') return 'apagada';
-    const script = path.join(__dirname, 'ventana.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
-    const r = await sh(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
-      '-Modo', modo, '-Estado', path.join(BASE, 'ventana.json')], { timeout: 30000 });
-    const estado = r.out.trim().split(/\r?\n/).pop();
+    const estado = await this.ventana(modo);
     this.emit('pantalla', estado);
     return estado;
+  }
+  async ventana(modo, extra = []) {
+    const script = path.join(__dirname, 'ventana.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+    const r = await sh(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
+      '-Modo', modo, '-Estado', path.join(BASE, 'ventana.json'), ...extra], { timeout: 90000 });
+    return r.out.trim().split(/\r?\n/).pop();
+  }
+
+  // ---------- monitor donde se coloca la TV (se recuerda en config.json) ----------
+  async monitores() {
+    let lista = [];
+    try { lista = JSON.parse(await this.ventana('monitores')).lista; } catch {}
+    return { lista, fijo: leerJson(RUTAS.config, {}).monitorTV || '' };
+  }
+  async elegirMonitor(id) {
+    const { lista } = await this.monitores();
+    if (!lista.some(m => m.id === id)) return false;
+    guardarJson(RUTAS.config, { ...leerJson(RUTAS.config, {}), monitorTV: id });
+    return (await this.ventana('mover', ['-Monitor', id])) !== 'sin-monitor';
+  }
+  colocarEnMonitor(esperar = 0) {
+    const id = leerJson(RUTAS.config, {}).monitorTV;
+    if (!/^\\\\\.\\DISPLAY\d+$/.test(id || '')) return;
+    this.ventana('mover', ['-Monitor', id, '-Esperar', String(esperar)]).then(r => this.diag('MONITOR', { id, resultado: r })).catch(() => {});
   }
 
   // ---------- control remoto ----------

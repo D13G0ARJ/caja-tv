@@ -34,7 +34,8 @@ class Teclas {
   }
   tecla(codigo) { return this.enviar(`input keyevent ${Number(codigo)}`); }
   texto(s) {
-    const limpio = String(s).replace(/[^\x20-\x7E]/g, '').replace(/'/g, '').replace(/ /g, '%s');
+    // "input text" solo acepta ASCII: á → a, ñ → n (los buscadores lo entienden)
+    const limpio = String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '').replace(/'/g, '').replace(/ /g, '%s');
     if (!limpio) return false;
     return this.enviar(`input text '${limpio}'`);
   }

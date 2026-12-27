@@ -18,6 +18,16 @@
   .row { width:100%; max-width:380px; display:grid; gap:10px; }
   .r3 { grid-template-columns:repeat(3,1fr); }
   .r4 { grid-template-columns:repeat(4,1fr); }
+  .r5 { grid-template-columns:repeat(5,1fr); gap:8px; }
+  dialog { width:min(92vw,380px); border:0; border-radius:18px; padding:18px; background:var(--pad); color:var(--txt); }
+  dialog::backdrop { background:#000a; }
+  dialog h2 { margin:0 0 4px; font-size:17px; }
+  dialog p { margin:0 0 16px; font-size:13px; line-height:1.45; color:#b4bacb; }
+  #mapa { position:relative; width:100%; margin-bottom:16px; }
+  #mapa button { position:absolute; padding:0; border-radius:8px; height:auto; border:2px solid var(--pad); font-size:15px; font-weight:600; overflow:hidden; }
+  #mapa button.aqui { background:var(--acc); color:#06120d; }
+  #mapa button.aqui small { color:#06120d; }
+  #mClose { width:100%; }
   button { border:0; border-radius:16px; background:var(--key); color:var(--txt); font:inherit; font-size:14px; height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; transition:transform .06s, background .06s; }
   button small { font-size:10.5px; color:var(--dim); }
   button:active, button.hit { transform:scale(.94); background:var(--key2); }
@@ -38,14 +48,16 @@
   button.aviso { display:block; width:100%; max-width:380px; margin:10px auto 0; padding:14px 16px; border:0; border-radius:14px; background:#3a2a12; color:#ffd28a; font:inherit; font-size:14px; line-height:1.35; text-align:center; cursor:pointer; }
   button.aviso[hidden] { display:none; }
   button.aviso b { color:#fff; }
+  :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   #err { display:none; max-width:380px; text-align:center; color:var(--warn); font-size:13px; }
 </style>
 </head>
 <body>
   <header><b>Caja TV</b><span id="st"><i></i><span id="stt">conectando…</span></span></header>
 
-  <div class="row r4">
+  <div class="row r5">
     <button id="full"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><small>Pantalla</small></button>
+    <button id="mon" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg><small>Monitor</small></button>
     <button data-k="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><small>Inicio</small></button>
     <button data-k="menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><small>Menú</small></button>
     <button data-k="back"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><small>Atrás</small></button>
@@ -77,6 +89,12 @@
     <input id="txt" placeholder="Escribir en la TV (buscar…)" enterkeyhint="send">
     <button type="submit">Enviar</button>
   </form>
+  <dialog id="dMon" aria-labelledby="mTit">
+    <h2 id="mTit">¿En qué monitor va la TV?</h2>
+    <p id="mTxt"></p>
+    <div id="mapa"></div>
+    <button id="mClose">Cerrar</button>
+  </dialog>
   <div id="err"></div>
   <button id="sonido" class="aviso" hidden>La TV se quedó sin sonido. <b>Toca para recuperarlo</b> (la TV se reinicia, ~2 min)</button>
 
@@ -130,6 +148,44 @@
     setOn(true, 'reiniciando la TV…');
     send('/api/reiniciar', {});
   });
+
+  const $ = id => document.getElementById(id);
+  const nodo = (tag, clase, texto) => { const n = document.createElement(tag); if (clase) n.className = clase; if (texto) n.textContent = texto; return n; };
+  async function pedir(path, body) {
+    const r = await fetch(path + '?t=' + encodeURIComponent(token), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body || {}) });
+    if (r.status === 401) throw new Error('codigo');
+    return r.json();
+  }
+  // ---------- Monitor: mapa de los monitores de la PC ----------
+  const TXT_MON = 'Toca uno. Se recuerda para las próximas veces que enciendas la TV.';
+  async function monitores() {
+    const mapa = $('mapa');
+    try {
+      const p = await pedir('/api/displays'), l = p.lista || [];
+      if (!l.length) throw new Error();
+      const x0 = Math.min(...l.map(m => m.x)), y0 = Math.min(...l.map(m => m.y));
+      const W = Math.max(...l.map(m => m.x + m.w)) - x0, H = Math.max(...l.map(m => m.y + m.h)) - y0;
+      mapa.style.aspectRatio = W + '/' + H;
+      const orden = [...l].sort((a, b) => a.x - b.x || a.y - b.y);
+      mapa.replaceChildren(...orden.map((m, i) => {
+        const aqui = p.tv ? m.actual : m.id === p.fijo;
+        const b = nodo('button', aqui ? 'aqui' : '', String(i + 1));
+        if (m.principal) b.append(nodo('small', '', 'principal'));
+        b.setAttribute('aria-label', 'Monitor ' + (i + 1) + (m.principal ? ', principal' : '') + (aqui ? ', la TV está aquí' : ''));
+        Object.assign(b.style, { left:(m.x - x0) / W * 100 + '%', top:(m.y - y0) / H * 100 + '%', width:m.w / W * 100 + '%', height:m.h / H * 100 + '%' });
+        b.addEventListener('click', async () => {
+          if (navigator.vibrate) navigator.vibrate(12);
+          $('mTxt').textContent = 'Moviendo la TV…';
+          try { await pedir('/api/display', { id: m.id }); } catch {}
+          monitores();
+        });
+        return b;
+      }));
+      $('mTxt').textContent = TXT_MON;
+    } catch { mapa.replaceChildren(); $('mTxt').textContent = 'No pude ver los monitores de la PC.'; }
+  }
+  $('mon').addEventListener('click', () => { $('mTxt').textContent = 'Buscando monitores…'; $('dMon').showModal(); monitores(); });
+  $('mClose').addEventListener('click', () => $('dMon').close());
 
   ping(); setInterval(ping, 5000);
 </script>
