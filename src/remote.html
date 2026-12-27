@@ -69,6 +69,16 @@
   .grupo button.actual { box-shadow:inset 0 0 0 2px var(--acc); }
   .grupo button.ver { flex:1 1 100%; min-height:54px; background:var(--acc); color:#06120d; font-weight:700; font-size:16px; }
   #lista img.poster { width:44%; max-width:200px; border-radius:12px; justify-self:center; }
+  #aviso { position:sticky; top:10px; z-index:2; margin:0; padding:12px 16px; border-radius:12px; background:var(--key2); font-size:14px; text-align:center; }
+  #lista .pie { text-align:center; color:#b4bacb; padding:8px 0; }
+  #seguir { min-width:0; }
+  #seguir h2 { margin:0 0 12px; }
+  .fila-h { display:flex; gap:10px; overflow-x:auto; margin:0 -16px; padding:0 16px 4px; scrollbar-width:none; }
+  .sv { position:relative; flex:0 0 116px; }
+  #lista .sv .carta { width:100%; }
+  #lista .sv .carta img { aspect-ratio:2/3; object-fit:cover; }
+  .sv small { font-size:12px; color:#b4bacb; }
+  .sv .quitar { position:absolute; top:0; right:0; width:40px; height:40px; border-radius:0 12px 0 14px; background:#0d0f14d9; font-size:20px; line-height:1; }
   .viendo { display:flex; flex-direction:column; align-items:center; gap:18px; padding:26px 18px; border-radius:20px; background:var(--pad); text-align:center; }
   .viendo img { width:46%; max-width:190px; border-radius:12px; }
   #lista .viendo h2 { margin:0; }
@@ -153,10 +163,11 @@
   </div>
 
   <div id="vExplorar" class="vista" role="tabpanel" aria-labelledby="tExplorar" hidden>
-    <div id="lista" aria-live="polite"></div>
+    <p id="aviso" role="status" hidden></p>
+    <div id="lista"></div>
     <div id="barra"><div class="row r4">
       <button id="xAtras"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg><small>Atrás</small></button>
-      <button id="xSubir"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><small>Subir</small></button>
+      <button id="xSubir"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg><small>Al inicio</small></button>
       <button id="xMas"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg><small>Ver más</small></button>
       <button id="xLeer"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2 6"/><path d="M20 5v6h-6"/></svg><small>Actualizar</small></button>
     </div></div>
@@ -247,31 +258,37 @@
   }
   // Hace algo en la TV y muestra cómo quedó la pantalla. La segunda lectura es
   // por las carátulas, que la app carga un poco después.
-  let firma = '', ocupado = false, viendo = false, ficha = {};
-  async function hacer(path, body) {
+  let firma = '', ocupado = false, viendo = false, ficha = {}, titulos = new Set(), guardada = null;
+  async function hacer(path, body, texto) {
     if (navigator.vibrate) navigator.vibrate(12);
     const v = ++vuelta;
     ocupado = true; lista.classList.add('cargando');
+    if (texto) { $('aviso').textContent = texto; $('aviso').hidden = false; }
     try {
       const r = await pedir(path || '/api/explore', body);
+      if (texto) $('aviso').hidden = true;
       if (v !== vuelta) return;
-      if (!r.ok) return mensaje(r.tv ? 'No pude leer la pantalla. Toca Actualizar.' : 'La TV está apagada.');
+      if (!r.ok) return mensaje(r.tv ? r.error || 'No pude hacerlo. Toca Actualizar.' : 'La TV está apagada.');
+      if (path === '/api/back' && volver(r)) return;
       pintar(r); scrollTo(0, 0);
       await pausa(900);
       if (v === vuelta) await repasar(v, true);
     } catch (e) {
       if (v === vuelta) mensaje(e.message === 'codigo' ? 'Vuelve a escanear el QR desde la app de la PC.' : 'No hay conexión con la PC. Revisa que Caja TV esté abierta.');
-    } finally { if (v === vuelta) ocupado = false; }
+    } finally { if (v === vuelta) { ocupado = false; $('aviso').hidden = true; } }
+    // Si lo que cabe en la TV no llena el teléfono (solo el carrusel), trae la primera tanda
+    if (v === vuelta && !viendo && lista.querySelector('.carta') && !lista.dataset.inicio && !lista.querySelector('input,.ver') && document.documentElement.scrollHeight <= innerHeight + 40) masCaratulas();
   }
-  function mensaje(t) { firma = ''; lista.classList.remove('cargando'); lista.replaceChildren(nodo('p', '', t)); }
+  function mensaje(t) { firma = ''; titulos = new Set(); lista.classList.remove('cargando'); lista.replaceChildren(nodo('p', '', t)); }
   // Vuelve a leer sin molestar: no repinta si nada cambió ni si estás escribiendo
   async function repasar(v, siempre) {
     // Primero solo textos; las carátulas se piden únicamente si algo cambió
     let p = await pedir('/api/explore', { light: true });
-    if (!p.ok || esVideo(p) && viendo || !siempre && p.firma === firma) return;
-    if (!esVideo(p)) p = await pedir('/api/explore');
+    if (!p.ok || p.video && viendo || !siempre && p.firma === firma) return;
+    if (!siempre && cubierta(p)) { firma = p.firma; return; } // la TV se movió dentro de lo ya mostrado
+    if (!p.video) p = await pedir('/api/explore');
     if (v !== vuelta || !p.ok || lista.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    pintar(p);
+    if (cubierta(p)) { firma = p.firma; ponerCaratulas(p); } else pintar(p);
   }
   // Si alguien mueve la TV con el control u otro mando, Explorar se pone al día solo
   let turno = 0;
@@ -281,8 +298,75 @@
     repasar(vuelta).catch(() => {});
   }, 2500);
   const tocar = b => hacer('/api/tap', { x: b.x, y: b.y });
-  // Un video no tiene nada que tocar (a lo más, subtítulos) o muestra su reloj (00:12:34)
-  const esVideo = p => !p.bloques.some(b => /^(boton|tarjeta|campo)$/.test(b.tipo)) || p.bloques.some(b => /^\d{1,2}:\d{2}:\d{2}$/.test(b.s));
+
+  // ---------- lista que crece ----------
+  const conTitulo = p => p.bloques.filter(b => b.tipo === 'tarjeta' && b.s);
+  // ¿Todo lo que hay en la TV ya está en esta lista?
+  const cubierta = (p, t = titulos) => !p.video && t.size > 0 && conTitulo(p).length > 0 && conTitulo(p).every(b => t.has(b.s)) && !p.bloques.some(b => /^play$/i.test(b.s));
+  function ponerCaratulas(p) {
+    const im = new Map(conTitulo(p).filter(b => b.img).map(b => [b.s, b.img]));
+    lista.querySelectorAll('.carta[data-t]').forEach(c => { const i = c.querySelector('img'), n = im.get(c.dataset.t); if (i && n && i.src !== n) i.src = n; });
+  }
+  // La carátula puede no estar ya a la vista en la TV: se abre por su título
+  function abrirCarta(b) {
+    guardada = titulos.size ? { nodos: [...lista.childNodes], titulos, y: scrollY, fin: $('xMas').disabled } : null;
+    if (b.s) hacer('/api/open', { title: b.s }); else tocar(b);
+  }
+  // Al volver de una ficha, la lista queda como estaba
+  function volver(p) {
+    if (!guardada || !cubierta(p, guardada.titulos)) return false;
+    firma = p.firma; titulos = guardada.titulos; viendo = false; ficha = {};
+    lista.classList.remove('cargando'); lista.replaceChildren(...guardada.nodos);
+    $('xSubir').disabled = false; $('xMas').disabled = guardada.fin;
+    scrollTo(0, guardada.y); guardada = null;
+    return true;
+  }
+  async function masCaratulas() {
+    if (ocupado || $('xMas').disabled) return;
+    const v = ++vuelta, pie = nodo('p', 'pie', 'Cargando más…');
+    ocupado = true; lista.append(pie);
+    try {
+      // Media pantalla de TV por vez: puede hacer falta más de un paso para ver algo nuevo
+      for (let i = 0, nuevas = 0; i < 3 && !nuevas; i++) {
+        const r = await pedir('/api/scroll', { dir: 'down' });
+        if (v !== vuelta) return;
+        if (!r.ok || r.video) break;
+        const b = r.bloques.filter(x => x.s && !titulos.has(x.s) && (x.tipo === 'tarjeta' || x.tipo === 'titulo'));
+        nuevas = b.filter(x => x.tipo === 'tarjeta').length;
+        ponerCaratulas(r); firma = r.firma;
+        if (nuevas) pie.before(...construir(b));
+        if (r.tope) { $('xMas').disabled = true; break; }
+      }
+      const fin = $('xMas').disabled;
+      pie.remove(); if (fin) lista.append(nodo('p', 'pie', 'No hay más en esta lista.'));
+      await pausa(900);
+      if (v === vuelta) await repasar(v, true);
+    } catch { pie.remove(); } finally { if (v === vuelta) ocupado = false; }
+  }
+  // Se cargan solas al llegar abajo con el dedo
+  addEventListener('scroll', () => {
+    if (!$('vExplorar').hidden && titulos.size && innerHeight + scrollY > document.documentElement.scrollHeight - 300 && scrollY > 40) masCaratulas();
+  }, { passive: true });
+
+  // ---------- Seguir viendo ----------
+  async function seguirViendo() {
+    const { items = [] } = await pedir('/api/watching').catch(() => ({}));
+    if (!items.length || !lista.dataset.inicio || $('seguir')) return;
+    const c = nodo('section'), fila = nodo('div', 'fila-h'); c.id = 'seguir';
+    for (const it of items) {
+      const n = nodo('div', 'sv'), b = nodo('button', 'carta'), x = nodo('button', 'quitar', '×');
+      const im = nodo('img'); if (it.img) im.src = it.img; im.alt = '';
+      b.append(im, nodo('span', '', it.titulo));
+      if (it.episodio) b.append(nodo('small', '', 'Episodio ' + it.episodio));
+      b.addEventListener('click', () => { ficha = { s: it.titulo, img: it.img }; hacer('/api/watching/open', { id: it.id }, 'Buscando «' + it.titulo + '» en la TV…'); });
+      x.setAttribute('aria-label', 'Quitar ' + it.titulo + ' de Seguir viendo');
+      x.addEventListener('click', async () => { n.remove(); if (!fila.childElementCount) c.remove(); try { await pedir('/api/watching/remove', { id: it.id }); } catch {} });
+      n.append(b, x); fila.append(n);
+    }
+    c.append(nodo('h2', '', 'Seguir viendo'), fila);
+    if (viendo) lista.append(c); else lista.prepend(c);
+  }
+
   const ICO = { rew:'M11 18l-7-6 7-6zM20 18l-7-6 7-6z', play:'M6 5l8 7-8 7zM17 5v14M21 5v14', ff:'M13 6l7 6-7 6zM4 6l7 6-7 6z' };
   function pintarVideo() {
     const c = nodo('div', 'viendo'), g = nodo('div');
@@ -296,16 +380,28 @@
     c.append(g); lista.classList.remove('cargando'); lista.replaceChildren(c);
   }
   function pintar(p) {
-    firma = p.firma; viendo = esVideo(p);
+    firma = p.firma; viendo = p.video; titulos = new Set();
     $('xSubir').disabled = $('xMas').disabled = viendo;
-    if (viendo) return pintarVideo();
+    if (viendo) {
+      pintarVideo();
+      // Un canal en vivo (la app puede arrancar en uno): también se ofrece seguir una serie
+      if (ficha.s) delete lista.dataset.inicio; else { lista.dataset.inicio = 1; seguirViendo(); }
+      return;
+    }
     if (p.bloques.some(b => /^play$/i.test(b.s))) ficha = { s: (p.bloques.find(b => b.tipo === 'titulo') || {}).s, img: (p.bloques.find(b => b.tipo === 'imagen') || {}).img };
     else if (p.bloques.some(b => b.tipo === 'tarjeta')) ficha = {};
+    lista.classList.remove('cargando');
+    lista.replaceChildren(...construir(p.bloques));
+    // Inicio de la app o de la TV: sin buscador ni ficha
+    const inicio = !p.bloques.some(b => b.tipo === 'campo' || b.tipo === 'texto' || /^(Buscar|play)$/i.test(b.s));
+    if (inicio) { lista.dataset.inicio = 1; seguirViendo(); } else delete lista.dataset.inicio;
+  }
+  function construir(bloques) {
     const out = [];
     let grupo = null;
-    for (const b of p.bloques) {
+    for (const b of bloques) {
       if (b.tipo !== 'boton') grupo = null;
-      if (b.tipo === 'titulo') out.push(nodo('h2', '', b.s));
+      if (b.tipo === 'titulo') { titulos.add(b.s); out.push(nodo('h2', '', b.s)); }
       else if (b.tipo === 'texto') {
         // "Protagonist: …" → "Actores: …"; las etiquetas vacías no se muestran
         const s = b.s.replace(/^(Type|Protagonist|Summary):/, (_, e) => ({ Type:'Género', Protagonist:'Actores', Summary:'Resumen' }[e] + ':'));
@@ -324,7 +420,8 @@
         if (b.img) { const im = nodo('img'); im.src = b.img; im.alt = ''; c.append(im); }
         c.append(nodo('span', '', mas ? 'Ver todo ›' : b.s));
         if (!b.s) c.setAttribute('aria-label', 'Abrir');
-        c.addEventListener('click', () => tocar(b));
+        if (b.s) { c.dataset.t = b.s; titulos.add(b.s); }
+        c.addEventListener('click', () => abrirCarta(b));
         out.push(c);
       } else {
         if (!grupo) { grupo = nodo('div', 'grupo'); out.push(grupo); }
@@ -334,8 +431,7 @@
         grupo.append(c);
       }
     }
-    lista.classList.remove('cargando');
-    lista.replaceChildren(...out);
+    return out;
   }
   // ---------- Monitor: mapa de los monitores de la PC ----------
   const TXT_MON = 'Toca uno. Se recuerda para las próximas veces que enciendas la TV.';
@@ -377,8 +473,8 @@
   $('tControl').addEventListener('click', () => pestana(false));
   $('tExplorar').addEventListener('click', () => pestana(true));
   $('xAtras').addEventListener('click', () => hacer('/api/back'));
-  $('xSubir').addEventListener('click', () => hacer('/api/scroll', { dir: 'up' }));
-  $('xMas').addEventListener('click', () => hacer('/api/scroll', { dir: 'down' }));
+  $('xSubir').addEventListener('click', () => hacer('/api/scroll', { dir: 'top' }));
+  $('xMas').addEventListener('click', masCaratulas);
   $('xLeer').addEventListener('click', () => hacer());
 
   // ---------- encender, apagar y dormir ----------

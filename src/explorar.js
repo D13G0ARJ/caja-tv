@@ -93,6 +93,8 @@ function analizar(raiz) {
     const foco = sub.some(s => s.a.focused === 'true');
     const x = Math.round((x1 + x2) / 2), y = Math.round((y1 + y2) / 2);
     if (campo) { datos.set(n, { tipo: 'campo', s: titulo, x, y }); continue; }
+    // El reproductor es un solo botón del tamaño de la pantalla: su texto son los subtítulos
+    if (w * h >= W * H * 0.9) { if (titulo) datos.set(n, { tipo: 'texto', s: titulo }); continue; }
     if (CROMO.test(idDe(n))) continue;
     const imgs = grande ? sub.filter(s => claseDe(s) === 'ImageView') : [];
     if (imgs.length) {
@@ -186,6 +188,15 @@ function ponerImagenes(r, png) {
 // Lo que identifica una pantalla: sin la velocidad de descarga, que cambia sola
 const firma = (r, conSitio) => r.bloques.map(b => b.tipo + b.s.replace(/\d+(\.\d+)?\s*[KM]b\/s/g, '') + (conSitio ? `@${b.x},${b.y}` : '')).join('|');
 
+const cargando = r => r.bloques.some(b => /^(searching|loading)\b/i.test(b.s));
+// Un video no tiene nada que tocar (a lo más, subtítulos o la velocidad de carga)
+// o muestra su reloj (00:12:34)
+const VELOCIDAD = /^\d+(\.\d+)?\s*[KM]?b\/s$/i;
+// «Ibas por 00:02:17: Cancel / Resume» también lleva un reloj, pero hay que contestar
+const SEGUIR = /^(resume|continuar|reanudar)$/i;
+const pregunta = r => r.bloques.some(b => b.tipo === 'boton' && SEGUIR.test(b.s));
+const esVideo = r => !cargando(r) && !pregunta(r) && (!r.bloques.some(b => /^(boton|tarjeta|campo)$/.test(b.tipo) && !VELOCIDAD.test(b.s)) || r.bloques.some(b => /\b\d{1,2}:\d{2}:\d{2}\b/.test(b.s)));
+
 function armar(xml, foto) {
   // Con un video en pantalla puede no haber árbol: queda solo la imagen
   const r = xml.includes('<hierarchy') ? analizar(parsear(xml)) : { W: 1920, H: 1080, paquete: '', lista: null, bloques: [] };
@@ -200,7 +211,7 @@ function terminar(r) {
 }
 function paraTelefono(r) {
   const { sitio, foto, conFoto, ...p } = r;
-  return { ...p, bloques: r.bloques.map(({ r: _r, ri, ...b }) => b) };
+  return { ...p, video: esVideo(r), bloques: r.bloques.map(({ r: _r, ri, ...b }) => b) };
 }
 
 // ---------- lectura ----------
@@ -262,4 +273,4 @@ class Lector {
   cerrar() { clearTimeout(this.ocio); const p = this.proc; this.proc = null; if (p) { try { p.stdin.end(); p.kill(); } catch {} } }
 }
 
-module.exports = { Lector, terminar, paraTelefono, parsear, analizar };
+module.exports = { Lector, SEGUIR, cargando, esVideo, pregunta, terminar, paraTelefono, parsear, analizar };

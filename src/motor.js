@@ -17,7 +17,8 @@ const { Teclas } = require('./teclas');
 const { VigiaAudio } = require('./audio');
 const { listarSalidas, fijarSalida } = require('./salida');
 const { prepararArreglo, COMPROBAR } = require('./vendorfix');
-const { Lector, terminar } = require('./explorar');
+const { Lector, cargando, esVideo, pregunta, terminar } = require('./explorar');
+const { Viendo, normal, retomar, tarjeta, PLAY } = require('./viendo');
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const SDK = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || path.join(LOCAL, 'Android', 'Sdk');
@@ -87,6 +88,7 @@ class Motor extends EventEmitter {
     this.fase = 'apagada'; // apagada | encendiendo | lista | apagando
     this.clipPrevio = null;
     this.wipeSiguiente = false;
+    this.viendo = new Viendo(path.join(BASE, 'viendo.json'));
     this.dormirA = 0; // hora (ms) a la que se apaga sola; 0 = sin temporizador
     this.audio = new VigiaAudio();
     this.audio.on('cambio', c => this.emit('audio', c));
@@ -312,6 +314,7 @@ class Motor extends EventEmitter {
     const env = { ...process.env, ANDROID_SDK_ROOT: SDK, ANDROID_AVD_HOME: AVD_HOME, ANDROID_EMULATOR_HOME: EMU_HOME };
     fs.mkdirSync(EMU_HOME, { recursive: true });
 
+    await this.posicionInicial().catch(() => {});
     this.setFase('encendiendo', 'Encendiendo la TV…');
     const logF = fs.openSync(RUTAS.log, 'w');
     const exe = fs.existsSync(RUTAS.emuladorPrivado) ? RUTAS.emuladorPrivado : RUTAS.emulador;
@@ -617,6 +620,19 @@ class Motor extends EventEmitter {
     guardarJson(RUTAS.config, { ...leerJson(RUTAS.config, {}), monitorTV: id });
     return (await this.ventana('mover', ['-Monitor', id])) !== 'sin-monitor';
   }
+  // La ventana nace ya en su monitor: el emulador lee su posición de este archivo
+  async posicionInicial() {
+    const id = leerJson(RUTAS.config, {}).monitorTV;
+    if (!id) return;
+    const m = (await this.monitores()).lista.find(x => x.id === id); // si no está conectado, a la principal
+    const f = path.join(RUTAS.avdDir, 'emulator-user.ini');
+    let s = ''; try { s = fs.readFileSync(f, 'utf8'); } catch {}
+    for (const [k, v] of [['window.x', m ? m.x + 120 : 100], ['window.y', m ? m.y + 120 : 100]]) {
+      const re = new RegExp('^' + k.replace('.', '\\.') + '\\s*=.*$', 'm');
+      s = re.test(s) ? s.replace(re, `${k} = ${v}`) : `${k} = ${v}\n` + s;
+    }
+    fs.writeFileSync(f, s);
+  }
   colocarEnMonitor(esperar = 0) {
     const id = leerJson(RUTAS.config, {}).monitorTV;
     if (!/^\\\\\.\\DISPLAY\d+$/.test(id || '')) return;
@@ -643,7 +659,7 @@ class Motor extends EventEmitter {
     if (!this.explorando) {
       if (!this.lector) this.lector = new Lector(RUTAS.adb, this.serial);
       this.explorando = this.lector.leer(conFoto)
-        .then(r => { this.pantallaTV = r; return r; })
+        .then(r => { this.pantallaTV = r; this.confirmarVideo(r); return r; })
         .finally(() => { this.explorando = null; });
     }
     return this.explorando;
@@ -653,11 +669,17 @@ class Motor extends EventEmitter {
     const r = await this.explorar();
     // Sin carátulas (por ejemplo, un video) no se toma ninguna captura
     if (liviana || !r || !r.bloques.some(b => b.ri)) return r;
-    return terminar(await this.explorar(true));
+    const f = terminar(await this.explorar(true));
+    // La última ficha vista: si se le da a ver, pasa a "Seguir viendo"
+    if (f && f.bloques.some(b => PLAY.test(b.s))) {
+      const de = t => f.bloques.find(b => b.tipo === t) || {};
+      this.ficha = { titulo: de('titulo').s, img: de('imagen').img, paquete: f.paquete };
+    }
+    return f;
   }
 
   // Después de una acción: lee hasta que la pantalla cambie y se quede quieta
-  async pantallaTras(antes, max) {
+  async quieta(antes, max) {
     const fin = Date.now() + max;
     let previa = null, r = null;
     while (Date.now() < fin) {
@@ -665,10 +687,17 @@ class Motor extends EventEmitter {
       r = await this.explorar();
       if (!r) return null;
       const cambio = !antes || r.firma !== antes.firma || r.sitio !== antes.sitio;
-      if (cambio && r.bloques.length && previa && previa.sitio === r.sitio) break;
+      if (cambio && r.bloques.length && !cargando(r) && previa && previa.sitio === r.sitio) break;
       previa = r;
     }
-    return this.verPantalla();
+    return r;
+  }
+  async pantallaTras(antes, max) { return await this.quieta(antes, max) && this.verPantalla(); }
+  async esperarQue(cond, max) {
+    const fin = Date.now() + max;
+    let r = null;
+    do { r = await this.explorar(); if (!r || cond(r)) return r; await esperar(250); } while (Date.now() < fin);
+    return r;
   }
   // Toca y devuelve la pantalla resultante. En las apps de TV el primer toque
   // puede solo seleccionar (Android no pulsa si el toque dio el foco): si pasó
@@ -678,6 +707,7 @@ class Motor extends EventEmitter {
     const antes = await this.explorar();
     const en = r => r && r.bloques.find(b => b.x === x && b.y === y);
     const b = en(antes);
+    this.anotar(antes, b);
     if (!await this.tocar(x, y)) return null;
     const fin = Date.now() + 900;
     while (b && !b.foco && Date.now() < fin) {
@@ -694,7 +724,63 @@ class Motor extends EventEmitter {
     }
     return this.pantallaTras({ firma: antes ? antes.firma : '', sitio: antes ? antes.sitio : '' }, 4500);
   }
+  // Se dio ▶ o a un episodio en una ficha: pasa a "Seguir viendo" cuando el video
+  // aparece de verdad, que puede ser un momento después de responder al teléfono
+  anotar(antes, b) {
+    const fi = this.ficha;
+    if (antes && pregunta(antes)) return; // «Resume»: es el mismo episodio que ya se pidió
+    this.porAnotar = null;
+    if (!antes || !b || !fi || !fi.titulo || !antes.bloques.some(x => PLAY.test(x.s))) return;
+    if ((antes.bloques.find(x => x.tipo === 'titulo') || {}).s !== fi.titulo) return;
+    if (!PLAY.test(b.s) && !/^\d+$/.test(b.s)) return;
+    const actual = antes.bloques.find(x => x.actual) || {};
+    this.porAnotar = { ...fi, episodio: PLAY.test(b.s) ? actual.s : b.s, vence: Date.now() + 30000 };
+  }
+  confirmarVideo(r) {
+    const { vence, ...item } = this.porAnotar || {};
+    if (!vence || !r || !esVideo(r)) return;
+    this.porAnotar = null;
+    if (Date.now() > vence) return;
+    try { this.viendo.guardar(item); } catch (e) { this.diag('VIENDO', e.message); }
+  }
+  async retomar(id) {
+    const item = this.viendo.leer().find(x => x.id === id);
+    if (!item || this.fase !== 'lista' || this.retomando) return { error: 'Ahora no puedo abrirlo.' };
+    this.retomando = true;
+    try { return await retomar(this, item); }
+    catch (e) { return { error: e.message }; }
+    finally { this.retomando = false; }
+  }
+  // La carátula puede haber quedado más arriba o más abajo en la lista de la TV
+  async buscarTarjeta(titulo, sentidos = ['up', 'down'], pasos = 25) {
+    let r = await this.explorar();
+    for (const s of sentidos) {
+      for (let i = 0; i < pasos; i++) {
+        const b = tarjeta(r, titulo);
+        if (b) return b;
+        const antes = r;
+        if (!r || !this.mover(s === 'down')) return null;
+        r = await this.quieta(antes, 1300);
+        if (!r || r.sitio === antes.sitio) break; // tope de la lista
+      }
+    }
+    return tarjeta(r, titulo) || null;
+  }
+  async abrirTarjeta(titulo) {
+    const b = await this.buscarTarjeta(titulo);
+    return b ? this.abrir(b.x, b.y) : null;
+  }
+  async alInicio() {
+    for (let i = 0; i < 15; i++) {
+      const antes = await this.explorar();
+      if (!antes || !this.mover(false, true)) return null;
+      const r = await this.quieta(antes, 1300);
+      if (!r || r.sitio === antes.sitio) break;
+    }
+    return this.verPantalla();
+  }
   async atras() {
+    this.porAnotar = null;
     const antes = await this.explorar();
     return await this.tecla(4) ? this.pantallaTras(antes, 3000) : null;
   }
@@ -708,22 +794,38 @@ class Motor extends EventEmitter {
   async escribirEn(x, y, s) {
     if (!await this.tocar(x, y)) return null;
     await esperar(700);
-    this.teclas.borrar();
-    await esperar(500);
-    const antes = await this.explorar();
-    if (!await this.texto(s) || !await this.tecla(66)) return null;
+    // Recién encendida, la TV tarda en atender el teclado y se pierden letras:
+    // se busca solo cuando el campo tiene el texto completo
+    const letras = t => normal(t).replace(/[^A-Z0-9]/g, '');
+    const escrito = r => r.bloques.some(b => b.tipo === 'campo' && letras(b.s) === letras(s));
+    let antes = null;
+    for (let i = 0; i < 2; i++) {
+      this.teclas.borrar();
+      await esperar(500);
+      if (!await this.texto(s)) return null;
+      antes = await this.esperarQue(escrito, 5000);
+      if (!antes) return null;
+      if (escrito(antes)) break;
+    }
+    if (!await this.tecla(66)) return null;
     return this.pantallaTras(antes, 5000);
   }
   async desplazar(abajo) {
-    if (this.fase !== 'lista' || !this.teclas) return null;
+    const antes = await this.explorar();
+    if (!antes || !this.mover(abajo)) return null;
+    const q = await this.quieta(antes, 2500);
+    const r = q && await this.verPantalla();
+    if (r) r.tope = q.sitio === antes.sitio; // no se movió: no hay más
+    return r;
+  }
+  mover(abajo, rapido = false) {
+    if (this.fase !== 'lista' || !this.teclas) return false;
     const { W, H, lista } = this.pantallaTV || { W: 1920, H: 1080 };
     const [x1, y1, x2, y2] = lista || [0, 0, W, H];
     // Media lista por vez (ninguna fila se salta) y por la orilla: en el centro
     // puede haber un carrusel que se queda con el gesto.
     const alto = y2 - y1, a = y1 + alto * 0.76, b = y1 + alto * 0.24;
-    const antes = await this.explorar();
-    if (!this.teclas.deslizar(x1 + (x2 - x1) * 0.03, abajo ? a : b, abajo ? b : a, 450)) return null;
-    return this.pantallaTras(antes, 2500);
+    return this.teclas.deslizar(x1 + (x2 - x1) * 0.03, abajo ? a : b, abajo ? b : a, rapido ? 120 : 450);
   }
 
   // ---------- APKs ----------

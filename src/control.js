@@ -92,7 +92,14 @@ function iniciarControl({ motor, puerto = 8797, token }) {
       if (u.pathname === '/api/explore') return pantalla(motor.verPantalla(d.light === true));
       if (u.pathname === '/api/tap') return pantalla(motor.abrir(Number(d.x), Number(d.y)));
       if (u.pathname === '/api/back') return pantalla(motor.atras());
-      if (u.pathname === '/api/scroll') return pantalla(motor.desplazar(d.dir !== 'up'));
+      if (u.pathname === '/api/open') return pantalla(motor.abrirTarjeta(String(d.title || '').slice(0, 200)));
+      if (u.pathname === '/api/scroll') return pantalla(d.dir === 'top' ? motor.alInicio() : motor.desplazar(true));
+      if (u.pathname === '/api/watching') return json(res, 200, { ok: true, tv, items: motor.viendo.paraTelefono() });
+      if (u.pathname === '/api/watching/remove') { motor.viendo.quitar(String(d.id || '')); return json(res, 200, { ok: true }); }
+      if (u.pathname === '/api/watching/open') {
+        const r = await motor.retomar(String(d.id || ''));
+        return json(res, 200, { ok: !!r.pantalla, tv, error: r.error || '', ...(r.pantalla ? paraTelefono(r.pantalla) : {}) });
+      }
       if (u.pathname === '/api/type') return pantalla(motor.escribirEn(Number(d.x), Number(d.y), String(d.s || '').slice(0, 200)));
       if (u.pathname === '/api/power') {
         if (d.on !== true) { motor.apagar().catch(() => {}); return json(res, 200, { ok: true }); }
