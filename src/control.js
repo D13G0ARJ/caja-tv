@@ -9,6 +9,7 @@ const os = require('os');
 const crypto = require('crypto');
 
 const { CODIGOS: TECLAS } = require('./teclas');
+const { paraTelefono } = require('./explorar');
 
 // IP privada de la red de casa (192.168.x, 10.x o 172.16-31.x). Si no hay
 // ninguna, el control queda solo en esta PC.
@@ -55,7 +56,11 @@ function iniciarControl({ motor, puerto = 8797, token }) {
     if (!u.pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }
     if (!igual(u.searchParams.get('t'))) return json(res, 401, { error: 'codigo' });
 
-    if (u.pathname === '/api/ping') return json(res, 200, { tv: motor.fase === 'lista', audio: !!(motor.audio && motor.audio.cambio) });
+    if (u.pathname === '/api/ping') return json(res, 200, {
+      tv: motor.fase === 'lista', phase: motor.fase, audio: !!(motor.audio && motor.audio.cambio),
+      sleep: motor.dormirA ? Math.max(0, Math.round((motor.dormirA - Date.now()) / 1000)) : 0,
+      error: motor.fase === 'apagada' ? motor.errorEncender || '' : '',
+    });
 
     if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
     let body = '';
@@ -83,20 +88,28 @@ function iniciarControl({ motor, puerto = 8797, token }) {
       }
       // ---- pestaña Explorar ----
       const tv = motor.fase === 'lista';
-      if (u.pathname === '/api/explore') {
-        const p = await motor.explorar().catch(() => null);
-        return json(res, 200, { ok: !!p, tv, ...(p || {}) });
+      const pantalla = async p => { const r = await p.catch(() => null); return json(res, 200, { ok: !!r, tv, ...(r ? paraTelefono(r) : {}) }); };
+      if (u.pathname === '/api/explore') return pantalla(motor.verPantalla(d.light === true));
+      if (u.pathname === '/api/tap') return pantalla(motor.abrir(Number(d.x), Number(d.y)));
+      if (u.pathname === '/api/back') return pantalla(motor.atras());
+      if (u.pathname === '/api/scroll') return pantalla(motor.desplazar(d.dir !== 'up'));
+      if (u.pathname === '/api/type') return pantalla(motor.escribirEn(Number(d.x), Number(d.y), String(d.s || '').slice(0, 200)));
+      if (u.pathname === '/api/power') {
+        if (d.on !== true) { motor.apagar().catch(() => {}); return json(res, 200, { ok: true }); }
+        if (motor.fase !== 'apagada') return json(res, 200, { ok: true });
+        // La misma precaución que en la PC, donde encender sin blindaje pide confirmar
+        const b = await motor.estadoBlindaje().catch(() => null);
+        if (!b || !b.activo) return json(res, 200, { ok: false, error: 'El blindaje UDP no está activo. Actívalo en Caja TV o enciende la TV desde la PC.' });
+        motor.encenderCompleto().catch(() => {}); // tarda: el teléfono sigue el avance con /api/ping
+        return json(res, 200, { ok: true });
       }
-      if (u.pathname === '/api/tap') {
-        const p = await motor.abrir(Number(d.x), Number(d.y)).catch(() => null);
-        return json(res, 200, { ok: !!p, tv, ...(p || {}) });
-      }
-      if (u.pathname === '/api/type') {
-        return json(res, 200, { ok: await motor.escribirEn(Number(d.x), Number(d.y), String(d.s || '').slice(0, 200)), tv });
+      if (u.pathname === '/api/sleep') {
+        const min = Number(d.min);
+        if (!Number.isFinite(min) || min < 0 || min > 600) return json(res, 400, { error: 'minutos' });
+        return json(res, 200, { ok: !!motor.dormir(min) || min === 0, tv });
       }
       if (u.pathname === '/api/displays') return json(res, 200, { ok: true, tv, ...(await motor.monitores()) });
       if (u.pathname === '/api/display') return json(res, 200, { ok: await motor.elegirMonitor(String(d.id || '')), tv });
-      if (u.pathname === '/api/scroll') return json(res, 200, { ok: await motor.desplazar(d.dir !== 'up'), tv });
       json(res, 404, {});
     });
   });

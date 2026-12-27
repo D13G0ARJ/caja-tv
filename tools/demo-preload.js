@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('caja', {
   blindaje: async () => ({ activo: true, reglas: 32 }),
   activarBlindaje: async () => {}, quitarBlindaje: async () => {},
   pantallaCompleta: async () => 'completa',
+  alEncender: async () => ({ app: 'com.ejemplo.tv', completa: true }), elegirAlEncender: async () => ({}), dormir: async () => 0,
+  salidas: async () => ({ lista: [], actual: null }), elegirSalida: async () => {},
   control: async () => ({ url: 'http://192.168.1.50:8797/?t=ejemplo', qr: await ipcRenderer.invoke('demo-qr') }),
   rutaDe: () => '',
   on: (canal, fn) => { oyentes[canal] = fn; },

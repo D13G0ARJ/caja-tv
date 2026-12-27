@@ -23,6 +23,9 @@ Nació para una tarea concreta: instalar un `.apk` del que no te fías del todo 
 - **Instalar APK arrastrando.** Antes de instalarlo dentro de la caja muestra el nombre, el paquete y la huella SHA-256.
 - **Control desde el teléfono por Wi-Fi.** Flechas, OK, Atrás, Inicio, Menú, volumen, play/pausa, canal +/− y un cuadro para escribir usuarios y búsquedas. Se vincula con un QR que lleva un código secreto.
 - **Pantalla completa** con un botón, con `F11` o desde el teléfono.
+- **Un clic y a ver.** Elige qué app se abre al encender la TV y si va en pantalla completa.
+- **Encender, apagar y dormir desde el teléfono.** Con Caja TV abierta en la PC, enciende la TV desde el sofá o deja que se apague sola en 30, 60 o 90 minutos.
+- **Elige el monitor.** Un mapa de tus monitores en el teléfono: toca uno y la TV se coloca ahí, y lo recuerda.
 - **Arranque rápido.** Tras el primer arranque enciende en unos 10 segundos gracias a los snapshots del emulador. Si alguna vez un snapshot sale en negro, Caja TV lo repara y arranca en frío sola.
 - **Prueba de aislamiento integrada.** Desde *dentro* del Android intenta llegar a tu PC y a tu red por TCP y UDP, mientras unos receptores en la PC registran cualquier cosa que llegue. Muestra el resultado tal cual es.
 - **Restablecer de fábrica.** Un clic y la caja vuelve a un Android limpio.
@@ -38,7 +41,7 @@ Nació para una tarea concreta: instalar un `.apk` del que no te fías del todo 
 | DNS | Android resuelve con `1.1.1.1` / `8.8.8.8`, nunca con tu router. |
 | Hardware | Cámara, micrófono, GPS, sensores, tarjeta SD, Wi-Fi virtual y Bluetooth desactivados. El portapapeles compartido con Windows se apaga mientras la caja está encendida y luego se restaura. Se apagan funciones del emulador que no hacen falta para ver TV, para reducir con qué puede hablar el Android en la PC: decodificador de video en la PC, módem simulado, UWB, GPS, interfaz de netsim y métricas de uso. |
 | Archivos APK | El APK **nunca se abre ni se analiza en la PC**. La PC solo calcula su SHA-256; el nombre del paquete, la versión y si es versión TV se le preguntan al Android después de instalarlo, dentro de la caja. |
-| Control del teléfono | Solo envía teclas *hacia adentro*. Nunca saca nada. Escucha solo en la dirección de tu red de casa (no en todas las tarjetas de red), exige el código secreto del QR, revisa la cabecera `Host`, usa una CSP estricta y el código se puede cambiar con un clic. |
+| Control del teléfono | Envía teclas y toques *hacia adentro*. Hacia afuera solo manda a tu teléfono los textos y carátulas que hay en la TV (pestaña Explorar). Escucha solo en la dirección de tu red de casa (no en todas las tarjetas de red), exige el código secreto del QR, revisa la cabecera `Host`, usa una CSP estricta y el código se puede cambiar con un clic. |
 | Blindaje UDP (opcional) | El UDP no pasa por el proxy, así que con un clic (y un permiso de administrador) se crean reglas del Firewall de Windows para la **copia privada** del emulador de Caja TV. No afecta a otros emuladores de tu PC. Las órdenes de administrador viajan codificadas en la línea de comandos: no hay ningún archivo que otro programa pueda cambiar mientras aparece el permiso. Caja TV pregunta antes de encender sin él. |
 
 ### Limitación conocida (dicha claramente)

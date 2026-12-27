@@ -17,7 +17,7 @@ const { Teclas } = require('./teclas');
 const { VigiaAudio } = require('./audio');
 const { listarSalidas, fijarSalida } = require('./salida');
 const { prepararArreglo, COMPROBAR } = require('./vendorfix');
-const { leerPantalla } = require('./explorar');
+const { Lector, terminar } = require('./explorar');
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const SDK = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || path.join(LOCAL, 'Android', 'Sdk');
@@ -87,6 +87,7 @@ class Motor extends EventEmitter {
     this.fase = 'apagada'; // apagada | encendiendo | lista | apagando
     this.clipPrevio = null;
     this.wipeSiguiente = false;
+    this.dormirA = 0; // hora (ms) a la que se apaga sola; 0 = sin temporizador
     this.audio = new VigiaAudio();
     this.audio.on('cambio', c => this.emit('audio', c));
     this.audio.on('silencio', seg => this.revisarMudo(seg).catch(() => {}));
@@ -120,6 +121,7 @@ class Motor extends EventEmitter {
       apps: leerJson(RUTAS.apps, []),
       proxy: this.proxy ? this.proxy.stats : null,
       audioCambio: this.audio.cambio,
+      dormirA: this.dormirA,
     };
   }
 
@@ -345,6 +347,48 @@ class Motor extends EventEmitter {
     return this.encender(true);
   }
 
+  // ---------- encendido de un clic: abre la app elegida y agranda la ventana ----------
+  alEncender() {
+    const c = leerJson(RUTAS.config, {}).alEncender || {};
+    return { app: PKG_OK.test(c.app || '') ? c.app : '', completa: c.completa === true };
+  }
+  elegirAlEncender({ app, completa } = {}) {
+    if (app) validarPkg(app);
+    if (app && !leerJson(RUTAS.apps, []).some(a => a.pkg === app)) throw new Error('Esa app ya no está instalada.');
+    guardarJson(RUTAS.config, { ...leerJson(RUTAS.config, {}), alEncender: { app: app || '', completa: completa === true } });
+    return this.alEncender();
+  }
+  // Encender como lo pide el usuario (PC o teléfono). La TV ya queda usable
+  // aunque falle abrir la app: eso solo se avisa.
+  async encenderCompleto() {
+    if (this.fase !== 'apagada') return {};
+    this.errorEncender = '';
+    try { await this.encender(); } catch (err) { this.errorEncender = err.message; throw err; }
+    const { app, completa } = this.alEncender();
+    let aviso = '';
+    if (completa && this.fase === 'lista' && await this.pantallaCompleta('completa') !== 'completa') aviso = 'No pude poner la pantalla completa.';
+    if (app && this.fase === 'lista') await this.abrirApp(app).catch(() => { aviso = 'La TV encendió, pero no pude abrir la app elegida.'; });
+    return { aviso };
+  }
+
+  // ---------- temporizador para dormir ----------
+  dormir(min) {
+    clearInterval(this.relojDormir);
+    this.dormirA = 0;
+    if (min > 0 && this.fase === 'lista') {
+      this.dormirA = Date.now() + Math.min(min, 600) * 60000;
+      // Se mira la hora real: si la PC se suspende, no se alarga el plazo
+      this.relojDormir = setInterval(() => {
+        if (this.fase !== 'lista' || Date.now() < this.dormirA) return;
+        this.diag('DORMIR', 'apagado por el temporizador');
+        this.dormir(0);
+        this.apagar().catch(() => {});
+      }, 5000);
+    }
+    this.emit('dormir', this.dormirA);
+    return this.dormirA;
+  }
+
   async pantallaNegra() {
     for (let i = 0; i < 4; i++) {
       await esperar(2500);
@@ -424,7 +468,10 @@ class Motor extends EventEmitter {
     this.proc = null;
     if (this.consola) { this.consola.cerrarSock(); this.consola = null; }
     if (this.teclas) { this.teclas.cerrar(); this.teclas = null; }
+    if (this.lector) { this.lector.cerrar(); this.lector = null; }
+    this.pantallaTV = null;
     this.audio.detener();
+    if (this.dormirA) this.dormir(0);
     if (this.vigia) { clearInterval(this.vigia.t); try { this.vigia.logcat.kill(); } catch {} this.vigia = null; }
     if (this.proxy) { try { this.proxy.server.close(); } catch {} this.proxy = null; }
     this.serial = null;
@@ -534,8 +581,10 @@ class Motor extends EventEmitter {
       const m = r.out.match(/\s([\w.]+)\/[\w.$]+\}/);
       if (m && PKG_OK.test(m[1]) && !/^com\.(google\.)?android\.(tv|launcher|systemui|settings)/.test(m[1])) app = m[1];
     } catch {}
+    const faltan = this.dormirA ? (this.dormirA - Date.now()) / 60000 : 0;
     await this.apagar();
     await this.encender();
+    if (faltan) this.dormir(Math.max(faltan - 2, 0.1)); // el reinicio no cancela el temporizador
     if (app && this.fase === 'lista') {
       await this.adb(['shell', 'monkey', '-p', app, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1'], 20000).catch(() => {});
     }
@@ -588,14 +637,66 @@ class Motor extends EventEmitter {
     return this.teclas.texto(s);
   }
   // Explorar: lo que hay en la pantalla de la TV, para verlo y tocarlo en el teléfono
-  explorar() {
+  // (solo textos y posiciones; las fotos se piden aparte porque cuestan más)
+  explorar(conFoto = false) {
     if (this.fase !== 'lista' || !this.serial) return Promise.resolve(null);
     if (!this.explorando) {
-      this.explorando = leerPantalla(RUTAS.adb, this.serial)
+      if (!this.lector) this.lector = new Lector(RUTAS.adb, this.serial);
+      this.explorando = this.lector.leer(conFoto)
         .then(r => { this.pantallaTV = r; return r; })
         .finally(() => { this.explorando = null; });
     }
     return this.explorando;
+  }
+  async verPantalla(liviana) {
+    if (this.explorando) await this.explorando.catch(() => {});
+    const r = await this.explorar();
+    // Sin carátulas (por ejemplo, un video) no se toma ninguna captura
+    if (liviana || !r || !r.bloques.some(b => b.ri)) return r;
+    return terminar(await this.explorar(true));
+  }
+
+  // Después de una acción: lee hasta que la pantalla cambie y se quede quieta
+  async pantallaTras(antes, max) {
+    const fin = Date.now() + max;
+    let previa = null, r = null;
+    while (Date.now() < fin) {
+      await esperar(180);
+      r = await this.explorar();
+      if (!r) return null;
+      const cambio = !antes || r.firma !== antes.firma || r.sitio !== antes.sitio;
+      if (cambio && r.bloques.length && previa && previa.sitio === r.sitio) break;
+      previa = r;
+    }
+    return this.verPantalla();
+  }
+  // Toca y devuelve la pantalla resultante. En las apps de TV el primer toque
+  // puede solo seleccionar (Android no pulsa si el toque dio el foco): si pasó
+  // eso, se termina de pulsar con OK.
+  async abrir(x, y) {
+    if (this.explorando) await this.explorando.catch(() => {});
+    const antes = await this.explorar();
+    const en = r => r && r.bloques.find(b => b.x === x && b.y === y);
+    const b = en(antes);
+    if (!await this.tocar(x, y)) return null;
+    const fin = Date.now() + 900;
+    while (b && !b.foco && Date.now() < fin) {
+      await esperar(200);
+      const r = await this.explorar();
+      if (!r || r.firma !== antes.firma) break; // ya abrió algo
+      const ahora = en(r);
+      if (ahora && ahora.foco) {
+        await esperar(250); // ¿abrió además de seleccionar?
+        const q = await this.explorar();
+        if (q && q.firma === antes.firma) await this.tecla(23);
+        break;
+      }
+    }
+    return this.pantallaTras({ firma: antes ? antes.firma : '', sitio: antes ? antes.sitio : '' }, 4500);
+  }
+  async atras() {
+    const antes = await this.explorar();
+    return await this.tecla(4) ? this.pantallaTras(antes, 3000) : null;
   }
   async tocar(x, y) {
     if (this.fase !== 'lista' || !this.teclas) return false;
@@ -603,41 +704,26 @@ class Motor extends EventEmitter {
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= W || y >= H) return false;
     return this.teclas.toque(x, y);
   }
-  // Toca y devuelve la pantalla resultante. En las apps de TV el primer toque
-  // puede solo seleccionar (Android no pulsa si el toque dio el foco): si pasó
-  // eso, se termina de pulsar con OK.
-  async abrir(x, y) {
-    if (this.explorando) await this.explorando.catch(() => {});
-    const en = r => r && r.bloques && r.bloques.find(b => b.x === x && b.y === y);
-    const antes = en(this.pantallaTV);
-    if (!await this.tocar(x, y)) return null;
-    await esperar(1000);
-    let r = await this.explorar();
-    const ahora = en(r);
-    if (antes && !antes.foco && ahora && ahora.foco && ahora.s === antes.s) {
-      await this.tecla(23);
-      await esperar(1500);
-      r = await this.explorar();
-    }
-    return r;
-  }
   // Escribe en un campo de la TV: lo toca, borra lo que tenía, escribe y da Intro
   async escribirEn(x, y, s) {
-    if (!await this.tocar(x, y)) return false;
+    if (!await this.tocar(x, y)) return null;
     await esperar(700);
     this.teclas.borrar();
     await esperar(500);
-    if (!await this.texto(s)) return false;
-    return this.tecla(66);
+    const antes = await this.explorar();
+    if (!await this.texto(s) || !await this.tecla(66)) return null;
+    return this.pantallaTras(antes, 5000);
   }
   async desplazar(abajo) {
-    if (this.fase !== 'lista' || !this.teclas) return false;
+    if (this.fase !== 'lista' || !this.teclas) return null;
     const { W, H, lista } = this.pantallaTV || { W: 1920, H: 1080 };
     const [x1, y1, x2, y2] = lista || [0, 0, W, H];
     // Media lista por vez (ninguna fila se salta) y por la orilla: en el centro
     // puede haber un carrusel que se queda con el gesto.
     const alto = y2 - y1, a = y1 + alto * 0.76, b = y1 + alto * 0.24;
-    return this.teclas.deslizar(x1 + (x2 - x1) * 0.03, abajo ? a : b, abajo ? b : a, 900);
+    const antes = await this.explorar();
+    if (!this.teclas.deslizar(x1 + (x2 - x1) * 0.03, abajo ? a : b, abajo ? b : a, 450)) return null;
+    return this.pantallaTras(antes, 2500);
   }
 
   // ---------- APKs ----------

@@ -1,6 +1,6 @@
 {
   "name": "cajatv",
-  "version": "1.4.0-explorar",
+  "version": "1.5.0-explorar",
   "description": "Caja TV: una TV Android aislada en tu PC para correr APKs sin que puedan tocar tu equipo ni tu red, con control desde el teléfono.",
   "main": "main.js",
   "private": true,
@@ -18,7 +18,7 @@
     "appId": "io.github.d13g0arj.cajatv",
     "productName": "Caja TV",
     "directories": { "output": "dist", "buildResources": "assets" },
-    "asarUnpack": ["src/ventana.ps1"],
+    "asarUnpack": ["src/ventana.ps1", "src/lector.jar"],
     "files": ["main.js", "preload.js", "src/**/*", "renderer/**/*", "assets/icon.png", "package.json", "node_modules/**/*", "!**/.impeccable/**", "!node_modules/**/coverage/**", "!tools/**", "!docs/**"],
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "assets/icon.png" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "Caja TV", "artifactName": "CajaTV-Setup-${version}.exe" }

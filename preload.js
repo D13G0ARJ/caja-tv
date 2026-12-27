@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('caja', {
   estado: () => llamar('estado'),
   preparar: () => llamar('preparar'),
   encender: () => llamar('encender'),
+  alEncender: () => llamar('alEncender'),
+  elegirAlEncender: c => llamar('elegirAlEncender', c),
+  dormir: min => llamar('dormir', min),
   apagar: () => llamar('apagar'),
   elegirApk: () => llamar('elegirApk'),
   infoApk: f => llamar('infoApk', f),
@@ -30,7 +33,7 @@ contextBridge.exposeInMainWorld('caja', {
   pantallaCompleta: () => llamar('pantallaCompleta'),
   rutaDe: file => webUtils.getPathForFile(file),
   on: (canal, fn) => {
-    if (!['fase', 'progreso', 'bloqueo', 'pantalla', 'audio'].includes(canal)) return;
+    if (!['fase', 'progreso', 'bloqueo', 'pantalla', 'audio', 'dormir'].includes(canal)) return;
     ipcRenderer.on(canal, (_e, d) => fn(d));
   },
 });

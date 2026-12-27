@@ -34,6 +34,7 @@ function inicial(nombre) { return (nombre || '?').trim().charAt(0).toUpperCase()
 async function pintarApps() {
   const e = await C.estado();
   const ul = $('#apps'); ul.innerHTML = '';
+  pintarAlEncender(e.apps).catch(() => {});
   if (!e.apps.length) {
     const li = document.createElement('li'); li.className = 'vacio';
     li.textContent = 'Todavía no hay apps. Instala un APK para empezar.';
@@ -88,7 +89,7 @@ async function power() {
     else if (fase === 'apagada') {
       if (!$('#btnFw').dataset.on && !$('#btnFw').classList.contains('hidden') &&
         !confirm('El blindaje UDP no está activo: una app podría mandar paquetes UDP a otros equipos de tu red.\n\nRecomendado: pulsa "Cancelar" y luego "Activar blindaje UDP".\n\n¿Encender igual?')) return;
-      await C.encender(); toast('TV lista'); pintarApps(); }
+      const r = await C.encender(); if (r && r.aviso) toast(r.aviso, true); else toast('TV lista'); pintarApps(); }
   } catch (err) { toast(err.message, true); }
   finally { ocupado = false; }
 }
@@ -192,6 +193,7 @@ document.addEventListener('drop', e => {
   const e = await C.estado();
   pintarFase(e.fase);
   pintarAudio(e.audioCambio);
+  pintarDormir(e.dormirA);
   if (!e.sdk) toast('No encuentro el emulador de Android en esta PC.', true);
   else if (!e.imagen) $('#setup').classList.remove('hidden');
   pintarApps();
@@ -244,3 +246,27 @@ $('#salida').onchange = async e => {
   finally { sel.disabled = false; }
 };
 pintarSalidas();
+
+// ---------- al encender: app y pantalla completa ----------
+async function pintarAlEncender(apps) {
+  const sel = $('#alApp'), c = await C.alEncender();
+  while (sel.options.length > 1) sel.remove(1);
+  for (const a of apps) if (a.pkg) { const o = document.createElement('option'); o.value = a.pkg; o.textContent = 'Abrir ' + a.nombre; sel.appendChild(o); }
+  sel.value = apps.some(a => a.pkg === c.app) ? c.app : '';
+  $('#alFull').checked = c.completa;
+}
+$('#alApp').onchange = $('#alFull').onchange = async () => {
+  try { await C.elegirAlEncender({ app: $('#alApp').value, completa: $('#alFull').checked }); toast('Guardado: se aplica en el próximo encendido'); }
+  catch (err) { toast(err.message, true); }
+};
+
+// ---------- temporizador para dormir (se pone desde el teléfono) ----------
+let dormirA = 0;
+function pintarDormir(t) {
+  if (t !== undefined) dormirA = t;
+  $('#dormir').classList.toggle('hidden', !dormirA);
+  if (dormirA) $('#dormir span').textContent = `Se apaga sola en ${Math.max(1, Math.ceil((dormirA - Date.now()) / 60000))} min.`;
+}
+C.on('dormir', pintarDormir);
+setInterval(() => pintarDormir(), 15000);
+$('#btnDormir').onclick = () => C.dormir(0).catch(err => toast(err.message, true));

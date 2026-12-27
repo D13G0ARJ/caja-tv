@@ -24,7 +24,7 @@
   dialog h2 { margin:0 0 4px; font-size:17px; }
   dialog p { margin:0 0 16px; font-size:13px; line-height:1.45; color:#b4bacb; }
   #mapa { position:relative; width:100%; margin-bottom:16px; }
-  #mapa button { position:absolute; padding:0; border-radius:8px; height:auto; border:2px solid var(--pad); font-size:15px; font-weight:600; overflow:hidden; }
+  #mapa button { margin:0; position:absolute; padding:0; border-radius:8px; height:auto; border:2px solid var(--pad); font-size:15px; font-weight:600; overflow:hidden; }
   #mapa button.aqui { background:var(--acc); color:#06120d; }
   #mapa button.aqui small { color:#06120d; }
   #mClose { width:100%; }
@@ -69,11 +69,31 @@
   .grupo button.actual { box-shadow:inset 0 0 0 2px var(--acc); }
   .grupo button.ver { flex:1 1 100%; min-height:54px; background:var(--acc); color:#06120d; font-weight:700; font-size:16px; }
   #lista img.poster { width:44%; max-width:200px; border-radius:12px; justify-self:center; }
-  #lista img.tv { width:100%; border-radius:12px; display:block; }
+  .viendo { display:flex; flex-direction:column; align-items:center; gap:18px; padding:26px 18px; border-radius:20px; background:var(--pad); text-align:center; }
+  .viendo img { width:46%; max-width:190px; border-radius:12px; }
+  #lista .viendo h2 { margin:0; }
+  #lista .viendo p { margin:-10px 0 0; color:#b4bacb; }
+  .viendo > div { display:grid; grid-template-columns:1fr 1.3fr 1fr; gap:10px; width:100%; }
+  .viendo button { height:64px; }
+  .viendo button.pri { font-size:14px; }
+  #barra button:disabled { opacity:.35; }
   #barra { position:fixed; left:0; right:0; bottom:0; padding:10px 16px max(12px,env(safe-area-inset-bottom)); background:var(--bg); box-shadow:0 -1px 0 #ffffff14; display:flex; justify-content:center; }
   #barra .row { gap:8px; }
   #barra button { height:52px; }
   #barra svg { width:20px; height:20px; }
+  .r2 { grid-template-columns:1fr 1fr; }
+  [hidden] { display:none !important; }
+  #apagada { width:100%; max-width:380px; padding:18px; border-radius:18px; background:var(--pad); }
+  #apagada p { margin:0 0 14px; font-size:14px; line-height:1.45; }
+  button.pri { width:100%; background:var(--acc); color:#06120d; font-weight:700; font-size:16px; }
+  button.pri:disabled { background:var(--key2); color:var(--txt); }
+  .fila { flex-direction:row; gap:9px; height:50px; }
+  .fila svg { width:20px; height:20px; }
+  .fila.on { box-shadow:inset 0 0 0 2px var(--acc); }
+  dialog .opc { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:8px; }
+  dialog .opc + button, dialog button + button { margin-top:8px; }
+  dialog > button { width:100%; }
+  dialog .opc button { margin:0; font-size:16px; font-weight:600; }
   :focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   #err { display:none; max-width:380px; text-align:center; color:var(--warn); font-size:13px; }
 </style>
@@ -84,6 +104,11 @@
   <div id="tabs" role="tablist">
     <button role="tab" id="tControl" aria-controls="vControl" aria-selected="true">Control</button>
     <button role="tab" id="tExplorar" aria-controls="vExplorar" aria-selected="false">Explorar</button>
+  </div>
+
+  <div id="apagada" hidden>
+    <p id="apTxt">La TV está apagada.</p>
+    <button id="prender" class="pri">Encender la TV</button>
   </div>
 
   <div id="vControl" class="vista" role="tabpanel" aria-labelledby="tControl">
@@ -121,6 +146,10 @@
     <input id="txt" placeholder="Escribir en la TV (buscar…)" enterkeyhint="send">
     <button type="submit">Enviar</button>
   </form>
+  <div class="row r2" id="energia" hidden>
+    <button class="fila" id="bDormir"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 119.5 4a7 7 0 0010.5 10.5z"/></svg><span id="dTxt">Dormir</span></button>
+    <button class="fila" id="bApagar"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1011.4 0"/></svg><span>Apagar TV</span></button>
+  </div>
   </div>
 
   <div id="vExplorar" class="vista" role="tabpanel" aria-labelledby="tExplorar" hidden>
@@ -132,6 +161,19 @@
       <button id="xLeer"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2 6"/><path d="M20 5v6h-6"/></svg><small>Actualizar</small></button>
     </div></div>
   </div>
+  <dialog id="dDormir" aria-labelledby="dTit">
+    <h2 id="dTit">Apagar la TV sola</h2>
+    <p>¿Dentro de cuántos minutos?</p>
+    <div class="opc"><button data-min="30">30</button><button data-min="60">60</button><button data-min="90">90</button></div>
+    <button id="dQuitar" data-min="0" hidden>Quitar el temporizador</button>
+    <button data-cerrar>Cerrar</button>
+  </dialog>
+  <dialog id="dApagar" aria-labelledby="aTit">
+    <h2 id="aTit">¿Apagar la TV?</h2>
+    <p>Se cierra lo que estés viendo.</p>
+    <button id="aSi" class="pri">Apagar</button>
+    <button data-cerrar>Cancelar</button>
+  </dialog>
   <dialog id="dMon" aria-labelledby="mTit">
     <h2 id="mTit">¿En qué monitor va la TV?</h2>
     <p id="mTxt"></p>
@@ -181,7 +223,7 @@
     try {
       const r = await fetch('/api/ping?t=' + encodeURIComponent(token));
       if (r.status === 401) return setOn(false, 'código inválido');
-      const j = await r.json(); setOn(true, j.tv ? 'conectado' : 'TV apagada');
+      const j = await r.json(); setOn(true, j.tv ? 'conectado' : 'TV apagada'); energia(j);
       document.getElementById('sonido').hidden = !j.audio;
     } catch { setOn(false); }
   }
@@ -203,32 +245,62 @@
     if (r.status === 401) throw new Error('codigo');
     return r.json();
   }
-  // Hace algo en la TV y vuelve a leer la pantalla (dos veces: las carátulas tardan en cargar)
-  async function hacer(path, body, espera) {
+  // Hace algo en la TV y muestra cómo quedó la pantalla. La segunda lectura es
+  // por las carátulas, que la app carga un poco después.
+  let firma = '', ocupado = false, viendo = false, ficha = {};
+  async function hacer(path, body) {
     if (navigator.vibrate) navigator.vibrate(12);
     const v = ++vuelta;
-    lista.classList.add('cargando');
+    ocupado = true; lista.classList.add('cargando');
     try {
-      const r = path ? await pedir(path, body) : null;
+      const r = await pedir(path || '/api/explore', body);
       if (v !== vuelta) return;
-      if (r && r.bloques) { pintar(r); scrollTo(0, 0); }
-      else { if (path) await pausa(espera || 1200); if (v !== vuelta || !await leer(v)) return; }
-      if (path) { await pausa(1200); if (v === vuelta) await leer(v, true); }
+      if (!r.ok) return mensaje(r.tv ? 'No pude leer la pantalla. Toca Actualizar.' : 'La TV está apagada.');
+      pintar(r); scrollTo(0, 0);
+      await pausa(900);
+      if (v === vuelta) await repasar(v, true);
     } catch (e) {
       if (v === vuelta) mensaje(e.message === 'codigo' ? 'Vuelve a escanear el QR desde la app de la PC.' : 'No hay conexión con la PC. Revisa que Caja TV esté abierta.');
-    }
+    } finally { if (v === vuelta) ocupado = false; }
   }
-  function mensaje(t) { lista.classList.remove('cargando'); lista.replaceChildren(nodo('p', '', t)); }
-  async function leer(v, callado) {
-    const p = await pedir('/api/explore');
-    if (v !== vuelta) return false;
-    if (!p.ok) { mensaje(p.tv ? 'No pude leer la pantalla. Toca Actualizar.' : 'La TV está apagada. Enciéndela desde Caja TV en la PC.'); return false; }
+  function mensaje(t) { firma = ''; lista.classList.remove('cargando'); lista.replaceChildren(nodo('p', '', t)); }
+  // Vuelve a leer sin molestar: no repinta si nada cambió ni si estás escribiendo
+  async function repasar(v, siempre) {
+    // Primero solo textos; las carátulas se piden únicamente si algo cambió
+    let p = await pedir('/api/explore', { light: true });
+    if (!p.ok || esVideo(p) && viendo || !siempre && p.firma === firma) return;
+    if (!esVideo(p)) p = await pedir('/api/explore');
+    if (v !== vuelta || !p.ok || lista.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     pintar(p);
-    if (!callado) scrollTo(0, 0);
-    return true;
   }
+  // Si alguien mueve la TV con el control u otro mando, Explorar se pone al día solo
+  let turno = 0;
+  setInterval(() => {
+    turno++;
+    if (ocupado || document.hidden || $('vExplorar').hidden || !$('apagada').hidden || (viendo && turno % 4)) return;
+    repasar(vuelta).catch(() => {});
+  }, 2500);
   const tocar = b => hacer('/api/tap', { x: b.x, y: b.y });
+  // Un video no tiene nada que tocar (a lo más, subtítulos) o muestra su reloj (00:12:34)
+  const esVideo = p => !p.bloques.some(b => /^(boton|tarjeta|campo)$/.test(b.tipo)) || p.bloques.some(b => /^\d{1,2}:\d{2}:\d{2}$/.test(b.s));
+  const ICO = { rew:'M11 18l-7-6 7-6zM20 18l-7-6 7-6z', play:'M6 5l8 7-8 7zM17 5v14M21 5v14', ff:'M13 6l7 6-7 6zM4 6l7 6-7 6z' };
+  function pintarVideo() {
+    const c = nodo('div', 'viendo'), g = nodo('div');
+    if (ficha.img) { const im = nodo('img'); im.src = ficha.img; im.alt = ''; c.append(im); }
+    c.append(nodo('h2', '', ficha.s || 'Reproduciendo'), nodo('p', '', ficha.s ? 'Reproduciendo en la TV' : 'en la TV'));
+    for (const [k, t] of [['rew', 'Atrasar'], ['play', 'Play / Pausa'], ['ff', 'Adelantar']]) {
+      const b = nodo('button', k === 'play' ? 'pri' : ''), s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), d = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      s.setAttribute('viewBox', '0 0 24 24'); d.setAttribute('d', ICO[k]); s.append(d);
+      b.append(s, nodo('span', '', t)); b.addEventListener('click', () => key(k)); g.append(b);
+    }
+    c.append(g); lista.classList.remove('cargando'); lista.replaceChildren(c);
+  }
   function pintar(p) {
+    firma = p.firma; viendo = esVideo(p);
+    $('xSubir').disabled = $('xMas').disabled = viendo;
+    if (viendo) return pintarVideo();
+    if (p.bloques.some(b => /^play$/i.test(b.s))) ficha = { s: (p.bloques.find(b => b.tipo === 'titulo') || {}).s, img: (p.bloques.find(b => b.tipo === 'imagen') || {}).img };
+    else if (p.bloques.some(b => b.tipo === 'tarjeta')) ficha = {};
     const out = [];
     let grupo = null;
     for (const b of p.bloques) {
@@ -244,7 +316,7 @@
         const f = nodo('form', 'grupo'), i = nodo('input'), e = nodo('button', 'ver', 'Buscar');
         i.placeholder = b.s || 'Escribe aquí'; i.setAttribute('aria-label', 'Texto para la TV');
         f.append(i, e);
-        f.addEventListener('submit', ev => { ev.preventDefault(); if (i.value) hacer('/api/type', { x: b.x, y: b.y, s: i.value }, 2500); });
+        f.addEventListener('submit', ev => { ev.preventDefault(); if (i.value) { i.blur(); hacer('/api/type', { x: b.x, y: b.y, s: i.value }); } });
         out.push(f);
       } else if (b.tipo === 'tarjeta') {
         const mas = /^more$/i.test(b.s);
@@ -260,21 +332,6 @@
         const c = nodo('button', ver ? 'ver' : b.actual ? 'actual' : '', ver ? '▶ Ver' : /^favorite$/i.test(b.s) ? '♥ Favorito' : b.s);
         c.addEventListener('click', () => tocar(b));
         grupo.append(c);
-      }
-    }
-    if (p.vista) {
-      const im = nodo('img', 'tv'); im.src = p.vista; im.alt = 'Pantalla de la TV. Toca donde quieras pulsar.';
-      im.addEventListener('click', e => {
-        const q = im.getBoundingClientRect();
-        tocar({ x: Math.floor((e.clientX - q.left) / q.width * p.W), y: Math.floor((e.clientY - q.top) / q.height * p.H) });
-      });
-      out.unshift(im);
-      if (!p.bloques.length) {
-        const g = nodo('div', 'grupo');
-        for (const [k, t] of [['rew', '« Atrasar'], ['play', 'Play / Pausa'], ['ff', 'Adelantar »']]) {
-          const c = nodo('button', '', t); c.style.flex = '1'; c.addEventListener('click', () => key(k)); g.append(c);
-        }
-        out.push(g, nodo('p', '', 'Toca la imagen para pulsar en ese punto de la TV.'));
       }
     }
     lista.classList.remove('cargando');
@@ -319,10 +376,38 @@
   }
   $('tControl').addEventListener('click', () => pestana(false));
   $('tExplorar').addEventListener('click', () => pestana(true));
-  $('xAtras').addEventListener('click', () => hacer('/api/key', { k: 'back' }, 1200));
-  $('xSubir').addEventListener('click', () => hacer('/api/scroll', { dir: 'up' }, 1500));
-  $('xMas').addEventListener('click', () => hacer('/api/scroll', { dir: 'down' }, 1500));
+  $('xAtras').addEventListener('click', () => hacer('/api/back'));
+  $('xSubir').addEventListener('click', () => hacer('/api/scroll', { dir: 'up' }));
+  $('xMas').addEventListener('click', () => hacer('/api/scroll', { dir: 'down' }));
   $('xLeer').addEventListener('click', () => hacer());
+
+  // ---------- encender, apagar y dormir ----------
+  let faltaDormir = 0, antesOn = true;
+  function energia(j) {
+    const f = j.phase, on = j.tv;
+    $('apagada').hidden = on; $('energia').hidden = !on;
+    $('prender').disabled = f !== 'apagada';
+    $('prender').textContent = f === 'encendiendo' ? 'Encendiendo…' : f === 'apagando' ? 'Apagando…' : 'Encender la TV';
+    $('apTxt').textContent = j.error || (f === 'encendiendo' ? 'Tarda cerca de un minuto.' : f === 'apagando' ? 'Un momento…' : 'La TV está apagada.');
+    if (on && !$('vExplorar').hidden && !antesOn) hacer();
+    antesOn = on;
+    faltaDormir = j.sleep || 0;
+    $('dTxt').textContent = faltaDormir ? 'Apaga en ' + Math.max(1, Math.ceil(faltaDormir / 60)) + ' min' : 'Dormir';
+    $('bDormir').classList.toggle('on', !!faltaDormir);
+    $('dQuitar').hidden = !faltaDormir;
+  }
+  $('prender').addEventListener('click', async () => {
+    $('prender').disabled = true; $('prender').textContent = 'Encendiendo…';
+    let r = {}; try { r = await pedir('/api/power', { on: true }); } catch { r.error = 'No hay conexión con la PC.'; }
+    if (r.error) { $('prender').disabled = false; $('prender').textContent = 'Encender la TV'; $('apTxt').textContent = r.error; } else ping();
+  });
+  $('bApagar').addEventListener('click', () => $('dApagar').showModal());
+  $('aSi').addEventListener('click', async () => { $('dApagar').close(); try { await pedir('/api/power', { on: false }); } catch {} ping(); });
+  $('bDormir').addEventListener('click', () => $('dDormir').showModal());
+  document.querySelectorAll('[data-min]').forEach(b => b.addEventListener('click', async () => {
+    $('dDormir').close(); try { await pedir('/api/sleep', { min: Number(b.dataset.min) }); } catch {} ping();
+  }));
+  document.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
 
   ping(); setInterval(ping, 5000);
 </script>

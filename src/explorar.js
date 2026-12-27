@@ -2,7 +2,8 @@
 // y la convierte en carátulas, botones y textos para mostrarlos en el teléfono.
 // No habla con los servidores de ninguna app: solo ve lo que ya está en la TV.
 'use strict';
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
+const path = require('path');
 
 let nativeImage = null;
 try { ({ nativeImage } = require('electron')); } catch {}
@@ -180,22 +181,85 @@ function ponerImagenes(r, png) {
     b.img = aUrl(c.toJPEG(74));
     b.ancha = b.ri[2] > r.W * 0.25;
   }
-  // Sin carátulas ni ficha (video, juegos u otra app): se manda la pantalla entera, tocable
-  if (!r.bloques.some(b => b.img) && !r.bloques.some(b => b.tipo === 'campo')) r.vista = aUrl(img.resize({ width: 800, quality: 'good' }).toJPEG(62));
 }
 
-// ---------- todo junto ----------
-async function leerPantalla(adb, serial) {
-  const [xml, png] = await Promise.all([
-    adbBinario(adb, serial, ['exec-out', 'uiautomator', 'dump', '/dev/tty'], 15000),
-    adbBinario(adb, serial, ['exec-out', 'screencap', '-p'], 10000),
-  ]);
-  const s = xml ? xml.toString('utf8') : '';
-  // Con un video en pantalla Android no llega a "quedarse quieto" y no hay árbol
-  const r = s.includes('<hierarchy') ? analizar(parsear(s)) : { W: 1920, H: 1080, paquete: '', lista: null, bloques: [] };
-  ponerImagenes(r, png);
-  for (const b of r.bloques) { delete b.r; delete b.ri; }
+// Lo que identifica una pantalla: sin la velocidad de descarga, que cambia sola
+const firma = (r, conSitio) => r.bloques.map(b => b.tipo + b.s.replace(/\d+(\.\d+)?\s*[KM]b\/s/g, '') + (conSitio ? `@${b.x},${b.y}` : '')).join('|');
+
+function armar(xml, foto) {
+  // Con un video en pantalla puede no haber árbol: queda solo la imagen
+  const r = xml.includes('<hierarchy') ? analizar(parsear(xml)) : { W: 1920, H: 1080, paquete: '', lista: null, bloques: [] };
+  r.firma = firma(r, false); r.sitio = firma(r, true);
+  r.foto = foto;
   return r;
 }
+// Recortar las carátulas cuesta: solo se hace con la pantalla que se va a mandar
+function terminar(r) {
+  if (r && r.foto) { ponerImagenes(r, r.foto); r.foto = null; r.conFoto = true; }
+  return r;
+}
+function paraTelefono(r) {
+  const { sitio, foto, conFoto, ...p } = r;
+  return { ...p, bloques: r.bloques.map(({ r: _r, ri, ...b }) => b) };
+}
 
-module.exports = { leerPantalla, parsear, analizar };
+// ---------- lectura ----------
+// Rápida (~0,2 s): un lector propio que se queda encendido dentro del Android
+// (código en tools/lector). Si no arranca, se usa el de Android (~2,5 s).
+const JAR = path.join(__dirname, 'lector.jar').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
+const JAR_TV = '/data/local/tmp/cajatv-lector.jar';
+const OCIO = 3 * 60 * 1000;
+
+class Lector {
+  constructor(adb, serial) { this.adb = adb; this.serial = serial; this.proc = null; this.fallo = false; this.espera = null; }
+
+  async abrir() {
+    if (this.proc) return true;
+    if (this.fallo || !await adbBinario(this.adb, this.serial, ['push', JAR, JAR_TV], 10000)) return false;
+    const p = spawn(this.adb, ['-s', this.serial, 'shell', '-T', `CLASSPATH=${JAR_TV} exec app_process / Lector`], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    this.proc = p;
+    let partes = [];
+    p.stdout.on('data', d => {
+      let i;
+      while ((i = d.indexOf(10)) >= 0) {
+        partes.push(d.subarray(0, i)); d = d.subarray(i + 1);
+        const l = Buffer.concat(partes).toString('latin1').trim(); partes = [];
+        if (this.espera) this.espera(l);
+      }
+      if (d.length) partes.push(d);
+    });
+    p.stdin.on('error', () => {}); p.on('error', () => {});
+    p.on('exit', () => { if (this.proc === p) { this.proc = null; if (this.espera) this.espera(null); } });
+    if (await this.linea(8000) === 'LISTO') return true;
+    this.fallo = true; this.cerrar();
+    return false;
+  }
+  linea(ms) {
+    return new Promise(r => {
+      const t = setTimeout(() => { this.espera = null; r(null); }, ms);
+      this.espera = l => { clearTimeout(t); this.espera = null; r(l); };
+    });
+  }
+  async leer(conFoto) {
+    clearTimeout(this.ocio);
+    this.ocio = setTimeout(() => this.cerrar(), OCIO);
+    if (await this.abrir()) {
+      const l = this.linea(6000);
+      this.proc.stdin.write(conFoto ? 'f\n' : '\n');
+      const s = await l;
+      if (s) {
+        const [xml, jpg] = s.split(' ');
+        return armar(Buffer.from(xml || '', 'base64').toString('utf8'), jpg ? Buffer.from(jpg, 'base64') : null);
+      }
+      this.cerrar();
+    }
+    const [xml, png] = await Promise.all([
+      adbBinario(this.adb, this.serial, ['exec-out', 'uiautomator', 'dump', '/dev/tty'], 15000),
+      conFoto ? adbBinario(this.adb, this.serial, ['exec-out', 'screencap', '-p'], 10000) : null,
+    ]);
+    return armar(xml ? xml.toString('utf8') : '', png);
+  }
+  cerrar() { clearTimeout(this.ocio); const p = this.proc; this.proc = null; if (p) { try { p.stdin.end(); p.kill(); } catch {} } }
+}
+
+module.exports = { Lector, terminar, paraTelefono, parsear, analizar };
